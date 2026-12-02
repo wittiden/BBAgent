@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from urllib.error import URLError
 
@@ -8,7 +9,9 @@ import pytest
 from app.sms import (
     LoggingSmsGateway,
     SmsDeliveryError,
+    SmsGateGateway,
     WebhookSmsGateway,
+    build_sms_gateway,
     mask_phone,
     sms_message,
 )
@@ -68,3 +71,65 @@ def test_webhook_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(SmsDeliveryError):
         WebhookSmsGateway("https://sms.example.test/send").send("+375291112233", "123456")
+
+
+def test_smsgate_gateway_posts_basic_auth_and_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["timeout"] = timeout
+        captured["headers"] = dict(request.header_items())
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return _Response()
+
+    monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
+
+    SmsGateGateway("gateway-user", "gateway-pass", timeout_seconds=7.5).send(
+        "+375295576128", "123456"
+    )
+
+    expected_auth = base64.b64encode(b"gateway-user:gateway-pass").decode("ascii")
+    assert captured["url"] == SmsGateGateway.DEFAULT_URL
+    assert captured["timeout"] == 7.5
+    assert captured["headers"]["Authorization"] == f"Basic {expected_auth}"
+    assert captured["payload"]["phoneNumbers"] == ["+375295576128"]
+    assert "123456" in captured["payload"]["textMessage"]["text"]
+
+
+def test_smsgate_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(*_args, **_kwargs):
+        raise URLError("gateway down")
+
+    monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
+
+    with pytest.raises(SmsDeliveryError):
+        SmsGateGateway("gateway-user", "gateway-pass").send("+375295576128", "123456")
+
+
+def test_build_sms_gateway_prefers_webhook(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BANK_SMS_WEBHOOK_URL", "https://sms.example.test/send")
+    monkeypatch.setenv("SMSGATE_USERNAME", "gateway-user")
+    monkeypatch.setenv("SMSGATE_PASSWORD", "gateway-pass")
+
+    assert isinstance(build_sms_gateway(), WebhookSmsGateway)
+
+
+def test_build_sms_gateway_uses_smsgate_when_webhook_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BANK_SMS_WEBHOOK_URL", raising=False)
+    monkeypatch.setenv("SMSGATE_USERNAME", "gateway-user")
+    monkeypatch.setenv("SMSGATE_PASSWORD", "gateway-pass")
+
+    assert isinstance(build_sms_gateway(), SmsGateGateway)
+
+
+def test_build_sms_gateway_falls_back_to_logging(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BANK_SMS_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("SMSGATE_USERNAME", raising=False)
+    monkeypatch.delenv("SMSGATE_PASSWORD", raising=False)
+
+    assert isinstance(build_sms_gateway(), LoggingSmsGateway)

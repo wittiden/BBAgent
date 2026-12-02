@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -65,13 +66,73 @@ class WebhookSmsGateway:
             raise SmsDeliveryError("SMS provider is unavailable") from exc
 
 
+class SmsGateGateway:
+    """SMSGate adapter: sends through an Android phone with a SIM card."""
+
+    DEFAULT_URL = "https://api.sms-gate.app/3rdparty/v1/messages"
+
+    def __init__(
+        self,
+        username: str,
+        password: str,
+        url: str = DEFAULT_URL,
+        timeout_seconds: float = 10.0,
+    ) -> None:
+        self.url = url
+        self.username = username
+        self.password = password
+        self.timeout_seconds = timeout_seconds
+
+    def send(self, phone: str, code: str) -> None:
+        payload = json.dumps(
+            {
+                "textMessage": {"text": sms_message(code)},
+                "phoneNumbers": [phone],
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        credentials = base64.b64encode(
+            f"{self.username}:{self.password}".encode("utf-8")
+        ).decode("ascii")
+        request = Request(
+            self.url,
+            data=payload,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "Authorization": f"Basic {credentials}",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout_seconds) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise SmsDeliveryError(f"SMSGate returned HTTP {response.status}")
+        except (HTTPError, URLError, OSError, ValueError) as exc:
+            logger.warning(
+                "SMSGate delivery failed for %s: %s",
+                mask_phone(phone),
+                type(exc).__name__,
+            )
+            raise SmsDeliveryError("SMS provider is unavailable") from exc
+
+
+def _sms_timeout(default: float) -> float:
+    try:
+        return max(0.1, float(os.getenv("BANK_SMS_TIMEOUT_SECONDS", str(default))))
+    except ValueError:
+        return default
+
+
 def build_sms_gateway() -> SmsGateway:
     url = os.getenv("BANK_SMS_WEBHOOK_URL", "").strip()
-    if not url:
-        return LoggingSmsGateway()
-    token = os.getenv("BANK_SMS_WEBHOOK_TOKEN", "").strip()
-    try:
-        timeout = max(0.1, float(os.getenv("BANK_SMS_TIMEOUT_SECONDS", "5")))
-    except ValueError:
-        timeout = 5.0
-    return WebhookSmsGateway(url, token, timeout)
+    if url:
+        token = os.getenv("BANK_SMS_WEBHOOK_TOKEN", "").strip()
+        return WebhookSmsGateway(url, token, _sms_timeout(5.0))
+
+    username = os.getenv("SMSGATE_USERNAME", "").strip()
+    password = os.getenv("SMSGATE_PASSWORD", "").strip()
+    if username and password:
+        gateway_url = os.getenv("SMSGATE_URL", SmsGateGateway.DEFAULT_URL).strip()
+        return SmsGateGateway(username, password, gateway_url, _sms_timeout(10.0))
+
+    return LoggingSmsGateway()

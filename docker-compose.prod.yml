@@ -68,8 +68,11 @@ services:
     environment:
       BANK_DB_URL: ${BANK_DB_URL:?Set the PostgreSQL bank DSN}
       BANK_OTP_CODE: ${BANK_OTP_CODE:?Set the synthetic simulator OTP code}
-      BANK_SMS_WEBHOOK_URL: ${BANK_SMS_WEBHOOK_URL:?Set the SMS delivery webhook URL}
+      BANK_SMS_WEBHOOK_URL: ${BANK_SMS_WEBHOOK_URL:-}
       BANK_SMS_WEBHOOK_TOKEN: ${BANK_SMS_WEBHOOK_TOKEN:-}
+      SMSGATE_USERNAME: ${SMSGATE_USERNAME:-}
+      SMSGATE_PASSWORD: ${SMSGATE_PASSWORD:-}
+      SMSGATE_URL: ${SMSGATE_URL:-https://api.sms-gate.app/3rdparty/v1/messages}
       BANK_ALLOW_FAULT_INJECTION: "false"
       BANK_ALLOW_SCENARIO_RESET: "false"
     ports: !reset []
