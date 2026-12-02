@@ -3,6 +3,13 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 
 type Session = { csrf: string; demo: boolean; can_sign: boolean; balance: string | null };
+type Profile = {
+  name?: string | null;
+  username?: string | null;
+  phone?: string | null;
+  password?: string | null;
+  can_sign: boolean;
+};
 type Payment = {
   id: string; version: number; recipient: string; account: string; purpose: string;
   amount: string; fee: string; total: string; currency: string;
@@ -753,6 +760,7 @@ function PaymentCard({
 
 function App() {
   const [session, setSession] = useState<Session>();
+  const [profile, setProfile] = useState<Profile>();
   const [runs, setRuns] = useState<Run[]>([]);
   const [draft, setDraft] = useState(() => sessionStorage.getItem('bbagent-draft') ?? '');
   const [busy, setBusy] = useState(false);
@@ -997,6 +1005,14 @@ function App() {
   }
 
   useEffect(() => { void loadSession(); }, []);
+  useEffect(() => {
+    if (!session) { setProfile(undefined); return; }
+    let active = true;
+    void api<Profile>('/profile')
+      .then(data => { if (active) setProfile(data); })
+      .catch(() => { if (active) setProfile(undefined); });
+    return () => { active = false; };
+  }, [session]);
 
   const subscriptions = useRef(new Map<string, EventSource>());
   const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
@@ -1332,6 +1348,19 @@ function App() {
           <strong>{money(latestBalance)}</strong>
         </div>}
         <button type="button" className="text-button" onClick={handleSwitchUser}>Сменить пользователя</button>
+        <details className="profile-menu">
+          <summary>Профиль</summary>
+          <section className="profile-card" aria-label="Профиль пользователя">
+            <h2>Профиль</h2>
+            <dl>
+              <dt>Имя</dt><dd>{profile?.name || '—'}</dd>
+              <dt>Логин</dt><dd>{profile?.username || '—'}</dd>
+              <dt>Телефон</dt><dd>{profile?.phone || '—'}</dd>
+              <dt>Пароль</dt><dd>{profile?.password || 'скрыт'}</dd>
+            </dl>
+            {profile?.password && <p className="hint">Демо-пароль. Не используйте его на реальных данных.</p>}
+          </section>
+        </details>
       </div>
     </header>
     {networkOffline && <div className="offline-banner" role="status">Нет подключения к интернету. Проверьте сеть.</div>}

@@ -10,7 +10,7 @@ The `accountant` seed account is the signer used by the acceptance harness:
 
 - username: `accountant`
 - password: `bbagent-demo-123` (or `KC_BOOTSTRAP_USER_PASSWORD` from `.env`)
-- phone: `KC_BOOTSTRAP_ACCOUNTANT_PHONE` from `.env`
+- phone: `KC_BOOTSTRAP_ACCOUNTANT_PHONE` from `.env` (set to `+375295576128` for this demo)
 - bank client: `2000000020`
 - sign limit: `5000.00 BYN`
 
@@ -110,11 +110,14 @@ the bank should not start in that case when `BANK_SMS_REQUIRED=true`.
 ## 5. Confirm a payment
 
 1. Open <http://127.0.0.1:8000> and sign in as `accountant`.
-2. Create or open a payment draft (the standard demo amount is
+2. Open **Профиль** in the top-right corner: it shows the signer's name,
+   login, phone `+375295576128` and the demo password (the overlay enables
+   `BBAGENT_SHOW_DEMO_CREDENTIALS=true`).
+3. Create or open a payment draft (the standard demo amount is
    `1 500 BYN`, which is within the accountant's `5 000 BYN` limit).
-3. Click **Получить SMS-код**.
-4. Enter the newest code delivered to the configured demo signer.
-5. Confirm the payment.
+4. Click **Получить SMS-код**.
+5. Read the code from the SMS on `+375295576128` and enter it.
+6. Confirm the payment.
 
 The UI shows only the masked phone in real-SMS mode.
 

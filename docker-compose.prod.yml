@@ -111,6 +111,8 @@ services:
       BBAGENT_SYNTHETIC_OTP_CODE: ""
       BBAGENT_DB_URL: ${BBAGENT_DB_URL:?Set the PostgreSQL web DSN}
       BBAGENT_GATEWAY_SECRET: ""
+      KC_BOOTSTRAP_USER_PASSWORD: ""
+      BBAGENT_SHOW_DEMO_CREDENTIALS: "false"
       BBAGENT_KEYCLOAK_CLIENT_SECRET: ${KC_CLIENT_SECRET:?Set an OIDC client secret}
       BBAGENT_COOKIE_SECURE: "true"
       BBAGENT_OIDC_AUTH_URL: ${KC_COMPUTER_URL:?Set the public HTTPS Keycloak URL}/realms/${KC_REALM:-bba-profile-service-realm}/protocol/openid-connect/auth

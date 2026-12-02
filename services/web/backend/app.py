@@ -83,6 +83,14 @@ if OIDC_AUTH_URL or OIDC_REDIRECT_URI:
         raise RuntimeError("Configure both HTTPS OIDC URLs and enable Kafka in redirect login mode")
     COOKIE = "__Host-bbagent_bank"
 SESSION_TTL_SECONDS = int(os.getenv("BBAGENT_SESSION_TTL", "28800"))
+SHOW_DEMO_CREDENTIALS = os.getenv("BBAGENT_SHOW_DEMO_CREDENTIALS", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+DEMO_PASSWORD = os.getenv("KC_BOOTSTRAP_USER_PASSWORD", "").strip()
+DEMO_ACCOUNTS = frozenset({"accountant", "director", "viewer", "bank_admin"})
 BANK_TIMEOUT = float(os.getenv("BBAGENT_BANK_TIMEOUT", "3.0"))
 PROFILE_TIMEOUT = float(os.getenv("BBAGENT_PROFILE_TIMEOUT", "3.0"))
 AUTH_TIMEOUT = float(os.getenv("BBAGENT_AUTH_TIMEOUT", "5.0"))
@@ -740,6 +748,45 @@ async def open_session(request: Request, response: Response):
         response.set_cookie(COOKIE, sid, httponly=True, samesite="strict", secure=_cookie_secure(request), max_age=SESSION_TTL_SECONDS)
     return {"csrf": row["csrf"], "demo": not BROKERS, "can_sign": bool(row["can_sign"]),
                 "balance": row["balance"] if not BROKERS else None}
+
+
+@app.get("/profile")
+async def profile(request: Request, response: Response):
+    row = session(request)
+    name = username = phone = None
+    token = row.get("access_token")
+    if token and PROFILE_URL:
+        try:
+            async with httpx.AsyncClient(timeout=PROFILE_TIMEOUT) as client:
+                res = await client.get(
+                    f"{PROFILE_URL}/api/v1/users/me",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+            if res.status_code == 200:
+                data = res.json()
+                if isinstance(data, dict):
+                    username = str(data.get("preferred_username") or "").strip() or None
+                    name = str(data.get("name") or "").strip() or None
+                    if not name:
+                        parts = [data.get("given_name"), data.get("family_name")]
+                        name = " ".join(str(part).strip() for part in parts if part) or None
+                    phone = str(data.get("phone") or "").strip() or None
+        except (httpx.HTTPError, ValueError):
+            pass
+    if not BROKERS and not username:
+        username = "demo"
+        name = name or "Демо-клиент"
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "name": name or username or "Профиль",
+        "username": username,
+        "phone": phone,
+        # Password is shown only for the demo seed accounts and only when explicitly enabled.
+        "password": DEMO_PASSWORD
+        if SHOW_DEMO_CREDENTIALS and DEMO_PASSWORD and username in DEMO_ACCOUNTS
+        else None,
+        "can_sign": bool(row["can_sign"]),
+    }
 
 
 class Chat(BaseModel):

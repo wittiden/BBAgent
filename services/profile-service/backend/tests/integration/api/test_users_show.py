@@ -19,6 +19,7 @@ class TestShowMeRouter:
         assert response.json().keys() == FullUserInfoDTO.model_fields.keys()
         assert response.json()["sub"] == "user-id"
         assert response.json()["preferred_username"] == "user"
+        assert response.json()["phone"] == "+375291112233"
 
     @pytest.mark.integration
     @pytest.mark.asyncio

@@ -162,6 +162,77 @@ def test_session_expiry_and_timeouts():
     assert STORE.get_session(sid) is None
 
 
+def test_profile_requires_a_session():
+    client = TestClient(app)
+    assert client.get("/profile").status_code == 401
+
+
+def test_profile_returns_demo_identity_and_optional_password(monkeypatch):
+    monkeypatch.setattr(web_app, "BROKERS", "")
+    monkeypatch.setattr(web_app, "SHOW_DEMO_CREDENTIALS", True)
+    monkeypatch.setattr(web_app, "DEMO_PASSWORD", "demo-pass")
+    client = TestClient(app)
+    assert client.get("/session").status_code == 200
+
+    response = client.get("/profile")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "name": "Демо-клиент",
+        "username": "demo",
+        "phone": None,
+        "password": None,
+        "can_sign": True,
+    }
+
+
+def test_profile_reads_name_and_phone_from_profile_service(monkeypatch):
+    client = TestClient(app)
+    sid = "profile-session"
+    STORE.create_session(sid, "10", "20", 1, "csrf", "10", "user-token", time.time() + 3600)
+    client.cookies.set("bbagent", sid)
+    monkeypatch.setattr(web_app, "BROKERS", "kafka:9092")
+    monkeypatch.setattr(web_app, "PROFILE_URL", "http://profile:8000")
+    monkeypatch.setattr(web_app, "SHOW_DEMO_CREDENTIALS", True)
+    monkeypatch.setattr(web_app, "DEMO_PASSWORD", "demo-pass")
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None):
+            request = httpx.Request("GET", url)
+            assert headers["Authorization"] == "Bearer user-token"
+            return httpx.Response(
+                200,
+                json={
+                    "preferred_username": "accountant",
+                    "name": "Александр Васин",
+                    "phone": "+375295576128",
+                },
+                request=request,
+            )
+
+    with patch("backend.app.httpx.AsyncClient", MockClient):
+        response = client.get("/profile")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "name": "Александр Васин",
+        "username": "accountant",
+        "phone": "+375295576128",
+        "password": "demo-pass",
+        "can_sign": True,
+    }
+
+
 def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
     client = TestClient(app)
     csrf = client.get("/session").json()["csrf"]

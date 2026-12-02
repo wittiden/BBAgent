@@ -98,8 +98,8 @@ class UserAdaptersProvider(Provider):
         return AssignRealmRoleAdapter(kc_admin)
 
     @provide(provides=ShowCurrentPort)
-    def show_me_a(self, kc_openid: KeycloakOpenID) -> ShowMeAdapter:
-        return ShowMeAdapter(kc_openid)
+    def show_me_a(self, kc_openid: KeycloakOpenID, kc_admin: KeycloakAdmin) -> ShowMeAdapter:
+        return ShowMeAdapter(_keycloak_openid=kc_openid, _keycloak_admin=kc_admin)
 
     @provide(provides=ShowUserPort)
     def show_user_a(self, kc_admin: KeycloakAdmin) -> ShowUserAdapter:

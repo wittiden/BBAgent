@@ -80,9 +80,45 @@ button:disabled {
   background: var(--surface-container);
 }
 h1 { font-size: 1.375rem; line-height: 1.27; font-weight: 500; }
-.account { margin-inline-start: auto; text-align: right; overflow-wrap: anywhere; }
+.account { text-align: right; overflow-wrap: anywhere; }
 .account > * { display: block; }
 .account strong { font-size: 1.125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.app-bar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-inline-start: auto;
+}
+.profile-menu { position: relative; }
+.profile-menu summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 18px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  color: var(--primary);
+  font-weight: 600;
+  list-style: none;
+}
+.profile-menu summary::-webkit-details-marker { display: none; }
+.profile-card {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  width: min(340px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+}
+.profile-card h2 { margin-bottom: 8px; font-size: 1rem; }
+.profile-card dl { grid-template-columns: auto minmax(0, 1fr); margin: 0; }
+.profile-card dd { overflow-wrap: anywhere; }
 
 .workspace {
   display: grid;
@@ -385,6 +421,8 @@ footer > .error-banner .error { margin: 0; }
 @media (max-width: 599px) {
   h1 { font-size: 1.125rem; }
   .account strong { font-size: 1rem; }
+  .app-bar-actions { width: 100%; justify-content: space-between; }
+  .profile-menu { margin-inline-start: auto; }
 }
 
 @media (min-width: 840px) {

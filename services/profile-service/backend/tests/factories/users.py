@@ -34,6 +34,7 @@ def build_fake_keycloak() -> FakeKeycloak:
         id="user-id",
         username="user",
         email="user@example.com",
+        attributes={"phone": ["+375291112233"]},
         realmRoles=["free"],
     )
     closed = UserDictFactory.build(

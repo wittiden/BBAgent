@@ -1114,7 +1114,7 @@ class BankStore:
                 (now.isoformat(), client_id, document_id, signer_id),
             )
             challenge_id = str(uuid4())
-            code = self.otp_code if self.otp_code is not None else f"{randbelow(1_000_000):06d}"
+            code = self.otp_code if self.otp_code is not None else f"{randbelow(10_000):04d}"
             db.execute(
                 """INSERT INTO otp_challenges
                 (challenge_id,client_id,document_id,signer_id,document_version,
@@ -1746,7 +1746,7 @@ class BankStore:
 
     def _validate_signature(self, body: dict[str, Any]) -> None:
         if body["signType"] == "OTP_SMS":
-            if not re.fullmatch(r"[0-9]{6}", body["signature"]) or (
+            if not re.fullmatch(r"[0-9]{4}", body["signature"]) or (
                 self.otp_code is not None and body["signature"] != self.otp_code
             ):
                 raise BankError(422, "INVALID_OTP", "Неверный или истекший одноразовый код")

@@ -22,3 +22,5 @@ services:
       BBAGENT_OTP_SMS_TIMEOUT: ${BBAGENT_OTP_SMS_TIMEOUT:-20}
       # Never show the OTP in the UI when a real SMS is expected.
       BBAGENT_SYNTHETIC_OTP_CODE: ""
+      # Demo-only: show the demo login password in the profile panel.
+      BBAGENT_SHOW_DEMO_CREDENTIALS: "true"

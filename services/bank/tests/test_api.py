@@ -168,7 +168,7 @@ def issue_otp(
     document_id: int,
     signer_id: int,
     authorization: str = "Bearer user-token",
-    expected_code: str = "123456",
+    expected_code: str = "1234",
 ) -> None:
     response = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/otp",
@@ -355,25 +355,25 @@ def test_patch_rejects_negative_amount_duplicate_and_read_only_fields(client: Te
 
 
 def test_new_live_otp_invalidates_previous_code(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    draws = iter((24, 708321))
+    draws = iter((24, 7083))
     monkeypatch.setattr("app.store.randbelow", lambda _upper: next(draws))
     monkeypatch.setattr(client.app.state.bank_store, "otp_code", None)
     assert client.post("/admin/reset", headers=admin_headers(), json={"scenario": "S4"}).status_code == 200
     document_id = create_ready_draft(client)
-    issue_otp(client, document_id, 30700047, expected_code="000024")
-    issue_otp(client, document_id, 30700047, expected_code="708321")
+    issue_otp(client, document_id, 30700047, expected_code="0024")
+    issue_otp(client, document_id, 30700047, expected_code="7083")
 
     sign_path = f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign"
     body = {"signerId": 30700047, "signType": "OTP_SMS"}
     old = client.post(
         sign_path,
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000033"}),
-        json=body | {"signature": "000024"},
+        json=body | {"signature": "0024"},
     )
     fresh = client.post(
         sign_path,
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000034"}),
-        json=body | {"signature": "708321"},
+        json=body | {"signature": "7083"},
     )
 
     assert old.status_code == 422

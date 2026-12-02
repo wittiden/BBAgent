@@ -17,6 +17,7 @@ class FullUserInfoDTO(BaseDTO):
     name: str | None = None
     given_name: str | None = None
     family_name: str | None = None
+    phone: str | None = None
 
 
 class AdminFullUserInfoDTO(BaseDTO):

@@ -436,6 +436,9 @@ services:
       BBAGENT_KEYCLOAK_CLIENT_ID: ${KC_CLIENT_ID:-bba-profile-service-client}
       BBAGENT_KEYCLOAK_CLIENT_SECRET: ${KC_CLIENT_SECRET:-bbagent-client-secret-dev}
       BBAGENT_GATEWAY_SECRET: ${BBAGENT_GATEWAY_SECRET:-bbagent-gateway-secret-dev}
+      # Demo-only profile password display; keep disabled in production.
+      KC_BOOTSTRAP_USER_PASSWORD: ${KC_BOOTSTRAP_USER_PASSWORD:-bbagent-demo-123}
+      BBAGENT_SHOW_DEMO_CREDENTIALS: ${BBAGENT_SHOW_DEMO_CREDENTIALS:-false}
     ports:
       - "127.0.0.1:${WEB_PORT:-8000}:8000"
     depends_on:

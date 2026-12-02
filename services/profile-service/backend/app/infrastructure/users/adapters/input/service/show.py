@@ -4,6 +4,7 @@ from fastapi import status
 from keycloak import (
     KeycloakAdmin,
     KeycloakAuthenticationError,
+    KeycloakError,
     KeycloakGetError,
     KeycloakOpenID,
 )
@@ -28,6 +29,7 @@ class ShowMeAdapter(ShowCurrentPort):
     """Адаптер по показу своего пользователя"""
 
     _keycloak_openid: KeycloakOpenID
+    _keycloak_admin: KeycloakAdmin
 
     @kcerrorfunc
     async def execute(self, access_token: str) -> FullUserInfoDTO:
@@ -39,6 +41,17 @@ class ShowMeAdapter(ShowCurrentPort):
                 description="Invalid access token",
                 status_code=status.HTTP_401_UNAUTHORIZED,
             ) from exc
+
+        try:
+            user = await self._keycloak_admin.a_get_user(str(result.get("sub") or ""))
+        except KeycloakError:
+            user = {}
+        phone_values = (user.get("attributes") or {}).get("phone") or []
+        if isinstance(phone_values, str):
+            phone = phone_values.strip() or None
+        else:
+            phone = str(phone_values[0]).strip() if phone_values else None
+        result["phone"] = phone
 
         return FullUserInfoDTO.model_validate(result)
 
