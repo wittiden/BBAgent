@@ -86,7 +86,7 @@ pytest-cov для Bank, Coordinator, Knowledge, Web BFF, Profile и Voice, за�
 
 ## Статус
 
-На текущем дереве проходят: Agent 258 тестов, Bank 60, Coordinator 34,
+На текущем дереве проходят: Agent 258 тестов, Bank 61, Coordinator 34,
 Knowledge 29, Web BFF 27, Profile 69, Voice 15, Playwright 10, сборка Web и
 конфигурация Compose. Покрытие Python-сервисов: Bank 83%, Coordinator 82%,
 Knowledge 91%, Web BFF 81%, Profile 86%, Voice 94%; агрегированное покрытие

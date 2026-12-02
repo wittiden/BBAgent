@@ -10,7 +10,7 @@ signing off.
 | Component | Command | Last observed result |
 |---|---|---|
 | Java Agent | `mvn -B -ntp -f services/agent/pom.xml clean verify` | 258 tests, 0 failures; JaCoCo 78.03% lines / 59.81% branches; coverage check ≥70% passed |
-| Bank | `uv run --locked --project services/bank pytest -q services/bank/tests --cov=services/bank/app` | 60 tests passed, 82.62% lines |
+| Bank | `uv run --locked --project services/bank pytest -q services/bank/tests --cov=services/bank/app` | 61 tests passed, 82.67% lines |
 | Coordinator | `uv run --locked --project services/coordinator pytest -q services/coordinator/tests --cov=services/coordinator/coordinator_app` | 34 tests passed, 82.08% lines |
 | Knowledge | `uv run --locked pytest -q tests --cov=knowledge` with `KNOWLEDGE_TEST_DATABASE_URL` | 29 tests passed, 91.22% lines, migrations/seed/pgvector path |
 | Web BFF | `uv run --locked pytest -q tests --cov=backend` with `WEB_TEST_DB_URL` | 27 tests passed, 81.01% lines |

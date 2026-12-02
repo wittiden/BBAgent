@@ -72,7 +72,7 @@ SEED_USERS: tuple[SeedUserSpec, ...] = (
             RolesEnum.STANDARD.value,
         ),
         attributes={
-            "phone": ["+375291112233"],
+            "phone": ["+375295576128"],
             "bank_client_id": ["2000000020"],
             "bank_user_id": ["30700047"],
             "position_id": ["1100000025"],

@@ -123,16 +123,29 @@ def _sms_timeout(default: float) -> float:
         return default
 
 
+def _sms_required() -> bool:
+    return os.getenv("BANK_SMS_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def build_sms_gateway() -> SmsGateway:
     url = os.getenv("BANK_SMS_WEBHOOK_URL", "").strip()
     if url:
         token = os.getenv("BANK_SMS_WEBHOOK_TOKEN", "").strip()
+        logger.info("SMS provider configured: webhook")
         return WebhookSmsGateway(url, token, _sms_timeout(5.0))
 
     username = os.getenv("SMSGATE_USERNAME", "").strip()
     password = os.getenv("SMSGATE_PASSWORD", "").strip()
     if username and password:
         gateway_url = os.getenv("SMSGATE_URL", SmsGateGateway.DEFAULT_URL).strip()
+        logger.info("SMS provider configured: SMSGate")
         return SmsGateGateway(username, password, gateway_url, _sms_timeout(10.0))
 
+    if _sms_required():
+        raise RuntimeError(
+            "BANK_SMS_REQUIRED is set, but no SMS provider is configured. "
+            "Set BANK_SMS_WEBHOOK_URL or SMSGATE_USERNAME/SMSGATE_PASSWORD."
+        )
+
+    logger.warning("SMS provider is not configured; using the logging gateway")
     return LoggingSmsGateway()

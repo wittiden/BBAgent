@@ -1,0 +1,24 @@
+# Real-SMS demo overlay.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.sms-demo.yml \
+#     --env-file .env up -d --build --wait
+#
+# Configure exactly one provider in the env file:
+#   SMSGATE_USERNAME / SMSGATE_PASSWORD          (SMSGate Android gateway)
+# or
+#   BANK_SMS_WEBHOOK_URL / BANK_SMS_WEBHOOK_TOKEN
+#
+# The demo signer is the `accountant` account; its phone is defined in
+# services/profile-service/backend/app/infrastructure/keycloak/bootstrap.py.
+# With BANK_SMS_REQUIRED=true the bank refuses to start when no provider is set,
+# so a misconfigured demo cannot silently "send" to the log file.
+services:
+  bank:
+    environment:
+      BANK_SMS_REQUIRED: "true"
+  web:
+    environment:
+      BBAGENT_OTP_SMS_TIMEOUT: ${BBAGENT_OTP_SMS_TIMEOUT:-20}
+      # Never show the OTP in the UI when a real SMS is expected.
+      BBAGENT_SYNTHETIC_OTP_CODE: ""

@@ -181,7 +181,7 @@ async def test_bootstrap_keycloak_provisions_realm_roles_clients_and_seed_users_
     }
 
     accountant = users_by_name["accountant"]
-    assert accountant["attributes"]["phone"] == ["+375291112233"]
+    assert accountant["attributes"]["phone"] == ["+375295576128"]
     assert accountant["attributes"]["bank_client_id"] == ["2000000020"]
     assert accountant["attributes"]["bank_user_id"] == ["30700047"]
     assert accountant["attributes"]["position_id"] == ["1100000025"]

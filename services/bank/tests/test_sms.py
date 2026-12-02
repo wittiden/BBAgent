@@ -131,5 +131,18 @@ def test_build_sms_gateway_falls_back_to_logging(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("BANK_SMS_WEBHOOK_URL", raising=False)
     monkeypatch.delenv("SMSGATE_USERNAME", raising=False)
     monkeypatch.delenv("SMSGATE_PASSWORD", raising=False)
+    monkeypatch.delenv("BANK_SMS_REQUIRED", raising=False)
 
     assert isinstance(build_sms_gateway(), LoggingSmsGateway)
+
+
+def test_build_sms_gateway_fails_when_provider_is_required_but_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BANK_SMS_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("SMSGATE_USERNAME", raising=False)
+    monkeypatch.delenv("SMSGATE_PASSWORD", raising=False)
+    monkeypatch.setenv("BANK_SMS_REQUIRED", "true")
+
+    with pytest.raises(RuntimeError, match="BANK_SMS_REQUIRED"):
+        build_sms_gateway()

@@ -20,6 +20,7 @@ os.environ.pop("BBAGENT_KAFKA", None)
 import backend.app as web_app
 from backend.app import (
     BANK_TIMEOUT,
+    OTP_SMS_TIMEOUT,
     PROFILE_TIMEOUT,
     STORE,
     app,
@@ -171,6 +172,7 @@ def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
     _create_kafka_draft(client, csrf, key="timeout-draft-1", payment_id="p-timeout-1", doc_id="1001")
 
     seen_headers = []
+    seen_timeouts = []
 
     class MockClient:
         def __init__(self, *args, **kwargs):
@@ -184,6 +186,7 @@ def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
 
         async def post(self, url, json=None, headers=None):
             seen_headers.append((url, headers))
+            seen_timeouts.append((url, self.timeout))
             req = httpx.Request("POST", url)
             if url.endswith("/otp"):
                 return httpx.Response(201, json={"challengeId": "c1"}, request=req)
@@ -247,6 +250,9 @@ def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
     otp_headers = next(h for u, h in seen_headers if u.endswith("/otp"))
     assert otp_headers["X-Idempotency-Key"] == "otp-req-1"
     assert otp_headers["X-Request-ID"] == "11111111-1111-1111-1111-111111111111"
+    otp_timeout = next(t for u, t in seen_timeouts if u.endswith("/otp"))
+    assert otp_timeout == OTP_SMS_TIMEOUT
+    assert otp_timeout > BANK_TIMEOUT
     sign_headers = next(h for u, h in seen_headers if u.endswith("/sign"))
     assert sign_headers["X-Idempotency-Key"] == "sign-req-1"
     assert "X-Request-ID" in sign_headers

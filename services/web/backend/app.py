@@ -97,6 +97,9 @@ CHAT_RATE_LIMIT = os.getenv("BBAGENT_CHAT_RATE_LIMIT", "30/minute")
 VOICE_RATE_LIMIT = os.getenv("BBAGENT_VOICE_RATE_LIMIT", "10/minute")
 DOCUMENT_SLOTS = asyncio.Semaphore(2)
 OTP_RATE_LIMIT = os.getenv("BBAGENT_OTP_RATE_LIMIT", "10/minute")
+# The bank sends the OTP synchronously before returning, so this call must wait
+# longer than BANK_SMS_TIMEOUT_SECONDS on the bank side (15s by default).
+OTP_SMS_TIMEOUT = float(os.getenv("BBAGENT_OTP_SMS_TIMEOUT", "20.0"))
 CONFIRM_RATE_LIMIT = os.getenv("BBAGENT_CONFIRM_RATE_LIMIT", "10/minute")
 limiter = Limiter(
     key_func=get_remote_address,
@@ -1212,7 +1215,7 @@ async def challenge(
             "clientId": actor["client"],
         }
         try:
-            async with httpx.AsyncClient(timeout=BANK_TIMEOUT) as client:
+            async with httpx.AsyncClient(timeout=OTP_SMS_TIMEOUT) as client:
                 response = await client.post(
                     delivery_url,
                     json=payload,

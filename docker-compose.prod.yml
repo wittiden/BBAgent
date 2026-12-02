@@ -73,6 +73,7 @@ services:
       SMSGATE_USERNAME: ${SMSGATE_USERNAME:-}
       SMSGATE_PASSWORD: ${SMSGATE_PASSWORD:-}
       SMSGATE_URL: ${SMSGATE_URL:-https://api.sms-gate.app/3rdparty/v1/messages}
+      BANK_SMS_REQUIRED: ${BANK_SMS_REQUIRED:-true}
       BANK_ALLOW_FAULT_INJECTION: "false"
       BANK_ALLOW_SCENARIO_RESET: "false"
     ports: !reset []
