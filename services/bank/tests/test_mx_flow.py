@@ -268,7 +268,7 @@ def test_wrong_role_version_bad_otp_and_distinct_sign_retries(app, client):
     assert sign(client, payment_id, 1, otp).status_code == 409
     assert sign(client, payment_id, 2, otp).json()["code"] == "OTP_UNAVAILABLE"
     otp2 = issue(client, payment_id, 2)
-    wrong = f"{(int(otp2) + 1) % 1_000_000:06d}"
+    wrong = f"{(int(otp2) + 1) % 10_000:04d}"
     assert sign(client, payment_id, 2, wrong).json()["code"] == "OTP_INVALID"
     key = str(uuid4())
     assert sign(client, payment_id, 2, otp2, key).json()["status"] == "SIGNED"

@@ -204,7 +204,7 @@ def main() -> None:
     username = os.environ.get("BBAGENT_ACCEPTANCE_USERNAME")
     password = os.environ.get("BBAGENT_ACCEPTANCE_PASSWORD")
     otp = os.environ.get("BBAGENT_ACCEPTANCE_TEST_OTP") if args.sign_repeat else None
-    if not username or not password or (args.sign_repeat and not re.fullmatch(r"[0-9]{6}", otp or "")):
+    if not username or not password or (args.sign_repeat and not re.fullmatch(r"[0-9]{4}", otp or "")):
         parser.error("Set the isolated synthetic account credentials and, when signing, its test OTP")
 
     cases = (

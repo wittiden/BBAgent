@@ -12,12 +12,12 @@ test('search, repeat, sign and restore the bank status', async ({ page }) => {
   await expect(payment.getByText('Ждёт подтверждения')).toBeVisible();
   await payment.getByRole('button', { name: 'Получить SMS-код' }).click();
   await expect(payment.getByLabel('SMS-код')).toBeFocused();
-  await payment.getByLabel('SMS-код').fill('000000');
+  await payment.getByLabel('SMS-код').fill('0000');
   await payment.getByRole('button', { name: 'Подписать и отправить' }).click();
   await expect(payment.getByRole('alert')).toContainText('Код неверный');
   await expect(payment.getByRole('button', { name: 'Получить SMS-код' })).toBeFocused();
   await payment.getByRole('button', { name: 'Получить SMS-код' }).click();
-  await payment.getByLabel('SMS-код').fill('420156');
+  await payment.getByLabel('SMS-код').fill('4201');
   await payment.getByRole('button', { name: 'Подписать и отправить' }).click();
   await expect(payment.getByText('Принят банком')).toBeVisible();
   await page.reload();

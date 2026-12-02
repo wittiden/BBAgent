@@ -133,7 +133,7 @@ def test_s5_min_balance_enforced_at_create_and_sign_time(bank_store: BankStore) 
                     "signerId": 30700047,
                     "postClientSignerId": 1100000025,
                     "signType": "OTP_SMS",
-                    "signature": "123456",
+                    "signature": "1234",
                 },
             )
             assert sign_res.status_code == 422

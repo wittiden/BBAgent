@@ -1027,7 +1027,7 @@ class Version(BaseModel):
 
 class Confirmation(Version):
     token: str = Field(min_length=1, max_length=128)
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=r"^\d{4}$")
 
 
 def sign_permission(row):
@@ -1241,12 +1241,12 @@ async def challenge(
             raise HTTPException(502, "Не удалось запросить SMS. Повторите попытку.")
     STORE.upsert_challenge(payment_id, actor["id"], body.version, token, expires)
     result.headers["Cache-Control"] = "no-store"
-    demo_code = "420156" if not BROKERS else os.getenv("BBAGENT_SYNTHETIC_OTP_CODE", "").strip()
+    demo_code = "4201" if not BROKERS else os.getenv("BBAGENT_SYNTHETIC_OTP_CODE", "").strip()
     return {
         "token": token,
         "expires_in": 180,
         "phone_masked": phone_masked,
-        "demo_code": demo_code if re.fullmatch(r"[0-9]{6}", demo_code) else None,
+        "demo_code": demo_code if re.fullmatch(r"[0-9]{4}", demo_code) else None,
     }
 
 
@@ -1297,7 +1297,7 @@ async def confirm(
 
     decision = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else str(uuid4())
     pending = {"bank_status": "Уточняем статус", "decision_id": decision}
-    if not BROKERS and body.code != "420156":
+    if not BROKERS and body.code != "4201":
         STORE.delete_challenges(payment_id)
         raise HTTPException(422, "Код неверный. Запросите новый SMS-код.")
     STORE.upsert_decision(payment_id, body.version, pending)

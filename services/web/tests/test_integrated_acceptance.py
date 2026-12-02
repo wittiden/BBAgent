@@ -25,14 +25,14 @@ def test_repeat_signing_checks_one_correlated_acceptance_and_replay(capsys):
         })
 
     with httpx.Client(base_url="http://127.0.0.1", transport=httpx.MockTransport(respond)) as client:
-        check_repeat_signing(AcceptanceSession(client, "test-csrf", 1), run, payment, "654321")
+        check_repeat_signing(AcceptanceSession(client, "test-csrf", 1), run, payment, "6543")
 
     assert requests == [
         ("POST", "/payments/new-draft/challenge", {"version": 2}),
-        ("POST", "/payments/new-draft/confirm", {"version": 2, "token": "test-token", "code": "654321"}),
-        ("POST", "/payments/new-draft/confirm", {"version": 2, "token": "test-token", "code": "654321"}),
+        ("POST", "/payments/new-draft/confirm", {"version": 2, "token": "test-token", "code": "6543"}),
+        ("POST", "/payments/new-draft/confirm", {"version": 2, "token": "test-token", "code": "6543"}),
         ("GET", "/runs/run", None),
     ]
     report = capsys.readouterr().out
     assert json.loads(report) == {"check": "S8-signed-and-replayed", "status": "submitting", "trace_id": "trace"}
-    assert "654321" not in report
+    assert "6543" not in report

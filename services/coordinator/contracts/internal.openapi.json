@@ -249,7 +249,7 @@
                   },
                   "signature": {
                     "type": "string",
-                    "pattern": "^[0-9]{6}$"
+                    "pattern": "^[0-9]{4}$"
                   }
                 },
                 "required": [

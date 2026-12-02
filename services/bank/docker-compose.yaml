@@ -4,7 +4,7 @@ services:
       context: .
     environment:
       BANK_DB_URL: ${BANK_DB_URL:?Configure the PostgreSQL DSN reachable from the bank container}
-      BANK_OTP_CODE: ${BANK_OTP_CODE:-123456}
+      BANK_OTP_CODE: ${BANK_OTP_CODE:-1234}
       BANK_OTP_TTL_SECONDS: ${BANK_OTP_TTL_SECONDS:-300}
       BANK_SEED_PATH: /app/app/data/seed.json
       PROFILE_GRPC_TARGET: ${PROFILE_GRPC_TARGET:-backend:50051}

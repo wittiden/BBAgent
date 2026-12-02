@@ -240,7 +240,7 @@ def test_kafka_create_edit_cancel_draft_and_s7_pol003_and_http_sign_outbox(
                     "signerId": 30700047,
                     "postClientSignerId": 1100000025,
                     "signType": "OTP_SMS",
-                    "signature": "123456",
+                    "signature": "1234",
                 },
             )
             assert signed.status_code == 200

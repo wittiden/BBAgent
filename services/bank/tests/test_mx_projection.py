@@ -25,7 +25,7 @@ def test_projection_survives_restart_deduplicates_and_whitelists_facts(projectio
     expected = json.loads(
         (examples / "run-updated-settled.json").read_text(encoding="utf-8")
     )
-    event["payload"]["otp"] = "654321"
+    event["payload"]["otp"] = "6543"
     event["payload"]["raw_xml"] = "<secret/>"
     path = projection_db_url
     projection = Projection(path)
@@ -41,7 +41,7 @@ def test_projection_survives_restart_deduplicates_and_whitelists_facts(projectio
     [(event_id, run_id, envelope)] = resumed.pending()
     assert run_id == "run_mx_example"
     assert json.loads(envelope) == expected
-    assert "654321" not in envelope and "<secret/>" not in envelope
+    assert "6543" not in envelope and "<secret/>" not in envelope
     assert expected["payload"]["bank_result"]["credited_at"] is None
     assert expected["payload"]["state"] == "PROCESSING"
     resumed.acknowledge(event_id)

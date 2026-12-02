@@ -74,7 +74,7 @@ class DraftVersion(Body):
 class SignInput(DraftVersion):
     signerId: int
     signType: Literal["OTP_SMS"]
-    signature: Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+    signature: Annotated[str, StringConstraints(pattern=r"^[0-9]{4}$")]
 
 
 class ReviewInput(Body):

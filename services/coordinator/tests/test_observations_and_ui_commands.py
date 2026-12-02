@@ -33,8 +33,8 @@ def test_trace_records_persisted_step_times_and_reads_older_history(monkeypatch)
 def test_secret_scrubbing_removes_otp_and_keys() -> None:
     dirty = {
         "id": "obs_1",
-        "otp": "123456",
-        "otp_code": "123456",
+        "otp": "1234",
+        "otp_code": "1234",
         "nested": {"signature": "sig", "bank_api_key": "k", "safe": "ok"},
         "items": [{"password": "p", "amount": "10.00"}],
     }

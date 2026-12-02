@@ -176,7 +176,7 @@ def issue_otp(
     )
     assert response.status_code == 201
     assert response.json()["expiresAt"]
-    assert client.app.state.sms_gateway.messages[-1][1] == "123456"
+    assert client.app.state.sms_gateway.messages[-1][1] == "1234"
 
 
 def test_otp_is_sent_to_the_profile_phone_and_requires_a_phone(client: TestClient) -> None:
@@ -189,7 +189,7 @@ def test_otp_is_sent_to_the_profile_phone_and_requires_a_phone(client: TestClien
 
     assert response.status_code == 201
     assert response.json()["phoneMasked"] == "***2233"
-    assert client.app.state.sms_gateway.messages[-1] == ("+375291112233", "123456")
+    assert client.app.state.sms_gateway.messages[-1] == ("+375291112233", "1234")
 
     missing_phone = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/otp",
@@ -366,7 +366,7 @@ def test_create_patch_and_sign_do_not_debit_until_actual_execution(client: TestC
     bad_otp = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000003"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "000000"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "0000"},
     )
     assert bad_otp.status_code == 422
     assert bad_otp.json()["code"] == "INVALID_OTP"
@@ -378,7 +378,7 @@ def test_create_patch_and_sign_do_not_debit_until_actual_execution(client: TestC
             "signerId": 30700047,
             "postClientSignerId": 1100000025,
             "signType": "OTP_SMS",
-            "signature": "123456",
+            "signature": "1234",
         },
     )
     assert signed.status_code == 200
@@ -427,7 +427,7 @@ def test_http_cancel_sets_cancelled_status_and_revokes_otp(client: TestClient) -
     signed = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000011"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "1234"},
     )
     assert signed.status_code == 409
     audit = client.get("/admin/audit", headers=admin_headers()).json()
@@ -474,12 +474,12 @@ def test_two_person_signature_policy_requires_distinct_signers(client: TestClien
     first = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000006"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "1234"},
     )
     duplicate_signer = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000007"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "1234"},
     )
     issue_otp(client, document_id, 30700048, "Bearer second-user-token")
     second = client.post(
@@ -488,7 +488,7 @@ def test_two_person_signature_policy_requires_distinct_signers(client: TestClien
             Authorization="Bearer second-user-token",
             **{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000008"},
         ),
-        json={"signerId": 30700048, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700048, "signType": "OTP_SMS", "signature": "1234"},
     )
 
     assert policy.status_code == 200
@@ -554,7 +554,7 @@ def test_otp_is_bound_to_document_version_and_expires(client: TestClient) -> Non
     stale = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000012"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "1234"},
     )
     assert edited.status_code == 200
     assert stale.status_code == 422
@@ -570,7 +570,7 @@ def test_otp_is_bound_to_document_version_and_expires(client: TestClient) -> Non
     expired = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
         headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000013"}),
-        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "123456"},
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "1234"},
     )
     assert expired.status_code == 422
     assert expired.json()["code"] == "OTP_EXPIRED"

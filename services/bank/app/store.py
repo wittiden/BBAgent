@@ -338,7 +338,7 @@ class BankStore:
         self.schema_name = schema_name
         self.drop_schema_on_close = drop_schema_on_close
         self.seed_path = Path(seed_path or os.getenv("BANK_SEED_PATH", str(DEFAULT_SEED_PATH)))
-        self.otp_code = otp_code or os.getenv("BANK_OTP_CODE", "123456")
+        self.otp_code = otp_code or os.getenv("BANK_OTP_CODE", "1234")
         self.otp_ttl_seconds = max(1, int(os.getenv("BANK_OTP_TTL_SECONDS", "300")))
         self.mx = MxEngine()
         self._seed = json.loads(self.seed_path.read_text(encoding="utf-8"))

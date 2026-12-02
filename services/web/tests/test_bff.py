@@ -229,7 +229,7 @@ def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
         first = client.post(
             "/payments/p-timeout-1/confirm",
             headers={"X-CSRF-Token": csrf, "Idempotency-Key": "sign-req-1"},
-            json={"version": 1, "token": token, "code": "420156"},
+            json={"version": 1, "token": token, "code": "4201"},
         )
         assert first.status_code == 504
 
@@ -237,7 +237,7 @@ def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():
         second = client.post(
             "/payments/p-timeout-1/confirm",
             headers={"X-CSRF-Token": csrf, "Idempotency-Key": "sign-req-1"},
-            json={"version": 1, "token": token, "code": "420156"},
+            json={"version": 1, "token": token, "code": "4201"},
         )
         assert second.status_code == 200
         outcome = second.json()
@@ -299,7 +299,7 @@ def test_confirm_timeout_after_sign_returns_actual_status():
         res = client.post(
             "/payments/p-timeout-2/confirm",
             headers={"X-CSRF-Token": csrf, "Idempotency-Key": "sign-req-2"},
-            json={"version": 1, "token": token, "code": "420156"},
+            json={"version": 1, "token": token, "code": "4201"},
         )
         assert res.status_code == 200
         body = res.json()

@@ -33,7 +33,7 @@ SMSGATE_USERNAME=<username from the SMSGate app>
 SMSGATE_PASSWORD=<password from the SMSGate app>
 SMSGATE_URL=https://api.sms-gate.app/3rdparty/v1/messages
 BANK_SMS_REQUIRED=true
-BANK_OTP_CODE=123456
+BANK_OTP_CODE=1234
 BBAGENT_OTP_SMS_TIMEOUT=20
 ```
 
@@ -48,7 +48,7 @@ SMSGATE_PASSWORD=
 BANK_SMS_WEBHOOK_URL=https://your-provider.example/send
 BANK_SMS_WEBHOOK_TOKEN=<bearer token>
 BANK_SMS_REQUIRED=true
-BANK_OTP_CODE=123456
+BANK_OTP_CODE=1234
 BBAGENT_OTP_SMS_TIMEOUT=20
 ```
 
@@ -87,7 +87,7 @@ Send a test SMS from inside the bank container:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.sms-demo.yml --env-file .env `
-  exec bank python scripts/send_test_sms.py +375295576128 --code 123456
+  exec bank python scripts/send_test_sms.py +375295576128 --code 1234
 ```
 
 Expected output:
@@ -118,7 +118,7 @@ The UI should show the masked phone (`***6128`) and must not show the demo code.
 - **`502 Не удалось запросить SMS`**: check bank logs and the provider; the
   bank's SMS timeout is `BANK_SMS_TIMEOUT_SECONDS` (15 seconds by default).
 - **SMS arrived but the code is rejected**: the code must equal `BANK_OTP_CODE`
-  for this simulator; the default is `123456`. The code is not random per
+  for this simulator; the default is `1234`. The code is not random per
   request yet.
 - **No SMS and no error**: check that the bank container logs
   `SMS provider configured: SMSGate` and that the SMSGate phone is online.

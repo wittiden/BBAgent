@@ -129,7 +129,7 @@ def _sign(client: TestClient, doc_id: int) -> None:
             "signerId": 30700047,
             "postClientSignerId": 1100000025,
             "signType": "OTP_SMS",
-            "signature": "123456",
+            "signature": "1234",
         },
     )
     assert signed.status_code == 200

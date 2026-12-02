@@ -48,14 +48,14 @@ def main():
     assert other.get("/runs/" + draft["run_id"]).status_code == 404
     assert client.post(path + "/challenge", json=version).status_code == 403
     token = payment(path + "/challenge", version)["token"]
-    payment(path + "/confirm", version | {"token": token, "code": "000000"}, expected=422)
+    payment(path + "/confirm", version | {"token": token, "code": "0000"}, expected=422)
     assert balance() == "3000.00"
     token = payment(path + "/challenge", version)["token"]
     payment(path, version | {"purpose": "Оплата новой поставки"}, "PATCH")
-    payment(path + "/confirm", version | {"token": token, "code": "420156"}, expected=409)
+    payment(path + "/confirm", version | {"token": token, "code": "4201"}, expected=409)
     version = {"version": 2}
     token = payment(path + "/challenge", version)["token"]
-    confirmation = version | {"token": token, "code": "420156"}
+    confirmation = version | {"token": token, "code": "4201"}
     outcome = payment(path + "/confirm", confirmation)
     assert outcome["bank_status"] == "Принят банком"
     assert payment(path + "/confirm", confirmation) == outcome

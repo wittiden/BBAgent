@@ -264,7 +264,7 @@ services:
       dockerfile: Dockerfile
     environment:
       BANK_DB_URL: ${BANK_DB_URL:-postgresql://bank:bank_dev@app_postgres:5432/bank}
-      BANK_OTP_CODE: ${BANK_OTP_CODE:-123456}
+      BANK_OTP_CODE: ${BANK_OTP_CODE:-1234}
       BANK_OTP_TTL_SECONDS: ${BANK_OTP_TTL_SECONDS:-300}
       BANK_SMS_WEBHOOK_URL: ${BANK_SMS_WEBHOOK_URL:-}
       BANK_SMS_WEBHOOK_TOKEN: ${BANK_SMS_WEBHOOK_TOKEN:-}
@@ -421,7 +421,7 @@ services:
       BBAGENT_DB_URL: ${BBAGENT_DB_URL:-postgresql://web:web_dev@app_postgres:5432/web}
       BBAGENT_BANK_URL: http://bank:8000
       BBAGENT_OTP_SMS_TIMEOUT: ${BBAGENT_OTP_SMS_TIMEOUT:-20}
-      BBAGENT_SYNTHETIC_OTP_CODE: ${BANK_OTP_CODE:-123456}
+      BBAGENT_SYNTHETIC_OTP_CODE: ${BANK_OTP_CODE:-1234}
       BBAGENT_PROFILE_URL: http://profile_service:8000
       BBAGENT_VOICE_URL: ${BBAGENT_VOICE_URL:-http://voice:8000/transcribe}
       BBAGENT_VOICE_TIMEOUT: ${BBAGENT_VOICE_TIMEOUT:-90}

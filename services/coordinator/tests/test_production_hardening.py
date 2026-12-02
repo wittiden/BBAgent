@@ -54,7 +54,7 @@ def test_audit_log_masks_iban_unp_phone_and_email(caplog: pytest.LogCaptureFixtu
     dirty = {
         "iban": "BY86AKBB10100000002966000000",
         "note": "Счёт BY86AKBB10100000002966000000, УНП 190123456, тел +375 29 123-45-67, test@bank.by",
-        "otp_code": "654321",
+        "otp_code": "6543",
     }
     masked = mask_pii(dirty)
     assert masked["iban"] == "***"

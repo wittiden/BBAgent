@@ -28,15 +28,15 @@ class _Response:
 
 
 def test_sms_message_contains_the_code_and_does_not_expose_it_in_the_phone_mask() -> None:
-    assert "123456" in sms_message("123456")
+    assert "1234" in sms_message("1234")
     assert mask_phone("+375 (29) 111-22-33") == "***2233"
 
 
 def test_logging_gateway_does_not_log_the_code(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("INFO"):
-        LoggingSmsGateway().send("+375291112233", "123456")
+        LoggingSmsGateway().send("+375291112233", "1234")
 
-    assert "123456" not in caplog.text
+    assert "1234" not in caplog.text
     assert "***2233" in caplog.text
 
 
@@ -53,14 +53,14 @@ def test_webhook_gateway_posts_phone_and_message(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
 
     WebhookSmsGateway("https://sms.example.test/send", "secret-token", 2.5).send(
-        "+375291112233", "123456"
+        "+375291112233", "1234"
     )
 
     assert captured["url"] == "https://sms.example.test/send"
     assert captured["timeout"] == 2.5
     assert captured["headers"]["Authorization"] == "Bearer secret-token"
     assert captured["payload"]["to"] == "+375291112233"
-    assert "123456" in captured["payload"]["message"]
+    assert "1234" in captured["payload"]["message"]
 
 
 def test_webhook_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,7 +70,7 @@ def test_webhook_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
 
     with pytest.raises(SmsDeliveryError):
-        WebhookSmsGateway("https://sms.example.test/send").send("+375291112233", "123456")
+        WebhookSmsGateway("https://sms.example.test/send").send("+375291112233", "1234")
 
 
 def test_smsgate_gateway_posts_basic_auth_and_message(
@@ -88,7 +88,7 @@ def test_smsgate_gateway_posts_basic_auth_and_message(
     monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
 
     SmsGateGateway("gateway-user", "gateway-pass", timeout_seconds=7.5).send(
-        "+375295576128", "123456"
+        "+375295576128", "1234"
     )
 
     expected_auth = base64.b64encode(b"gateway-user:gateway-pass").decode("ascii")
@@ -96,7 +96,7 @@ def test_smsgate_gateway_posts_basic_auth_and_message(
     assert captured["timeout"] == 7.5
     assert captured["headers"]["Authorization"] == f"Basic {expected_auth}"
     assert captured["payload"]["phoneNumbers"] == ["+375295576128"]
-    assert "123456" in captured["payload"]["textMessage"]["text"]
+    assert "1234" in captured["payload"]["textMessage"]["text"]
 
 
 def test_smsgate_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,7 +106,7 @@ def test_smsgate_gateway_reports_delivery_failure(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("app.sms.urlopen", fake_urlopen)
 
     with pytest.raises(SmsDeliveryError):
-        SmsGateGateway("gateway-user", "gateway-pass").send("+375295576128", "123456")
+        SmsGateGateway("gateway-user", "gateway-pass").send("+375295576128", "1234")
 
 
 def test_build_sms_gateway_prefers_webhook(monkeypatch: pytest.MonkeyPatch) -> None:

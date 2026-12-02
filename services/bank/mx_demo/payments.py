@@ -233,7 +233,7 @@ class Payments:
                     "OTP_RECENTLY_SENT",
                     "Повторная выдача кода доступна через 15 секунд.",
                 )
-            code = f"{secrets.randbelow(1_000_000):06d}"
+            code = f"{secrets.randbelow(10_000):04d}"
             expires = now + timedelta(minutes=2)
             db.execute(
                 """INSERT INTO challenges(payment_id, actor_id, draft_version, digest, proof, expires_at)

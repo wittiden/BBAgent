@@ -293,7 +293,7 @@ def test_demo_payment_edit_challenge_confirm_cancel_and_speech() -> None:
     wrong = client.post(
         f"/payments/{payment['id']}/confirm",
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "coverage-wrong"},
-        json={"version": 2, "token": token, "code": "000000"},
+        json={"version": 2, "token": token, "code": "0000"},
     )
     assert wrong.status_code == 422
 
@@ -305,7 +305,7 @@ def test_demo_payment_edit_challenge_confirm_cancel_and_speech() -> None:
     confirmed = client.post(
         f"/payments/{payment['id']}/confirm",
         headers={"X-CSRF-Token": csrf, "Idempotency-Key": "coverage-confirm"},
-        json={"version": 2, "token": challenge.json()["token"], "code": "420156"},
+        json={"version": 2, "token": challenge.json()["token"], "code": "4201"},
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["bank_status"]

@@ -16,8 +16,8 @@ jobs:
       BBAGENT_ACCEPTANCE_USERNAME: accountant
       BBAGENT_ACCEPTANCE_PASSWORD: synthetic-ci-acceptance
       KC_BOOTSTRAP_USER_PASSWORD: synthetic-ci-acceptance
-      BBAGENT_ACCEPTANCE_TEST_OTP: '123456'
-      BANK_OTP_CODE: '123456'
+      BBAGENT_ACCEPTANCE_TEST_OTP: '1234'
+      BANK_OTP_CODE: '1234'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

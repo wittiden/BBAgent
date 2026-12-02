@@ -17,8 +17,8 @@ def main() -> int:
     parser.add_argument("phone", help="E.164 phone number, for example +375295576128")
     parser.add_argument(
         "--code",
-        default=os.getenv("BANK_OTP_CODE", "123456"),
-        help="six-digit demo code (defaults to BANK_OTP_CODE)",
+        default=os.getenv("BANK_OTP_CODE", "1234"),
+        help="four-digit demo code (defaults to BANK_OTP_CODE)",
     )
     args = parser.parse_args()
 

@@ -248,8 +248,8 @@ def main() -> None:
     signing_code = None
     if args.sign_repeat:
         signing_code = os.environ.get("BBAGENT_ACCEPTANCE_TEST_OTP", "")
-        if len(signing_code) != 6 or not signing_code.isascii() or not signing_code.isdigit():
-            parser.error("--sign-repeat requires a six-digit BBAGENT_ACCEPTANCE_TEST_OTP")
+        if len(signing_code) != 4 or not signing_code.isascii() or not signing_code.isdigit():
+            parser.error("--sign-repeat requires a four-digit BBAGENT_ACCEPTANCE_TEST_OTP")
 
     with httpx.Client(base_url=args.url, timeout=10, trust_env=False) as client:
         ready = client.get("/health/ready")
