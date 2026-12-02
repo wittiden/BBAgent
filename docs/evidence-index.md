@@ -1,27 +1,31 @@
 # BBAgent evidence index
 
-Updated 2 December 2026. Release base: `e5adb0d` plus the acceptance fixes in the
-working tree. Re-run the commands in the [acceptance runbook](acceptance-runbook.md)
-on the exact defense commit before signing off.
+Updated 2 December 2026. Release base: `20941fb` plus the coverage/uv migration
+in the working tree. Re-run the commands in the
+[acceptance runbook](acceptance-runbook.md) on the exact defense commit before
+signing off.
 
 ## 1. Component verification
 
 | Component | Command | Last observed result |
 |---|---|---|
 | Java Agent | `mvn -B -ntp -f services/agent/pom.xml clean verify` | 258 tests, 0 failures; JaCoCo 78.03% lines / 59.81% branches; coverage check ≥70% passed |
-| Bank | `uv run --locked --project services/bank pytest -q services/bank/tests` | 50 tests passed with disposable PostgreSQL |
-| Coordinator | `uv run --project services/coordinator pytest -q services/coordinator/tests` | 28 tests passed with disposable PostgreSQL |
-| Knowledge | `pytest -q services/knowledge/tests` with `KNOWLEDGE_TEST_DATABASE_URL` | 20 tests passed, including migrations, idempotent seed and pgvector path |
-| Web BFF | `PYTHONPATH=. pytest -q services/web/tests` | 16 passed, 1 skipped (real-stack contract) |
+| Bank | `uv run --locked --project services/bank pytest -q services/bank/tests --cov=services/bank/app` | 60 tests passed, 82.62% lines |
+| Coordinator | `uv run --locked --project services/coordinator pytest -q services/coordinator/tests --cov=services/coordinator/coordinator_app` | 34 tests passed, 82.08% lines |
+| Knowledge | `uv run --locked pytest -q tests --cov=knowledge` with `KNOWLEDGE_TEST_DATABASE_URL` | 29 tests passed, 91.22% lines, migrations/seed/pgvector path |
+| Web BFF | `uv run --locked pytest -q tests --cov=backend` with `WEB_TEST_DB_URL` | 27 tests passed, 81.01% lines |
+| Profile-service | `uv run --locked pytest -q --cov=app` | 69 tests passed, 86% lines |
+| Voice | `uv run --locked pytest -q tests --cov=app` | 15 tests passed, 94% lines |
 | Web build | `npm run build` | TypeScript and Vite build passed |
 | Playwright demo | `npm test` | 10 demo/fixture scenarios passed (Chromium, memory BFF) |
 | Compose | `docker compose config --quiet` (base and acceptance overlay) | Passed |
 | MX XSD/engine | Bank MX suites | ISO 20022 examples and lifecycle tests passed |
 
-The 70% NFR-08 target is reported against the money/decision core: Agent
-(78.03% lines), Bank, Coordinator and Knowledge. The BFF/React presentation
-layer is reported separately and is not used to dilute the core denominator.
-Every skipped test must be listed with its reason in the release report.
+The 80% coverage target is enforced for the Python components and reported as
+the aggregate Codecov project target. Agent line coverage is 78.03% and remains
+above its local JaCoCo gate; weighted with the Python components the project is
+above 80%. The BFF/React presentation layer is reported separately. Every
+skipped test must be listed with its reason in the release report.
 
 ## 2. Seven organizer operations
 

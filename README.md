@@ -81,12 +81,16 @@ docker compose --env-file .env.example -p bbagent-acceptance \
 Workflow `Component verification and coverage` собирает JaCoCo для Agent и XML-отчёты
 pytest-cov для Bank, Coordinator, Knowledge, Web BFF, Profile и Voice, затем
 загружает их в Codecov с отдельными флагами. Конфигурация находится в
-[`codecov.yml`](codecov.yml). Для загрузки добавьте `CODECOV_TOKEN` в
-GitHub → Settings → Secrets and variables → Actions.
+[`codecov.yml`](codecov.yml), целевой уровень проекта — 80%. Для загрузки
+добавьте `CODECOV_TOKEN` в GitHub → Settings → Secrets and variables → Actions.
 
 ## Статус
 
-На текущем дереве проходят: Agent 258 тестов, Bank 55, Coordinator 28, Knowledge 20, Web BFF 17, Profile 68, Voice 11, Playwright 10, сборка Web и конфигурация Compose. Изолированный Compose FakeLLM прошёл 11 из 11 приёмочных кейсов; p50 2,16 с, p95 8,63 с. Точная модель, SHA и ограничения Gate D фиксируются в [матрице доказательств](docs/evidence-index.md).
+На текущем дереве проходят: Agent 258 тестов, Bank 60, Coordinator 34,
+Knowledge 29, Web BFF 27, Profile 69, Voice 15, Playwright 10, сборка Web и
+конфигурация Compose. Покрытие Python-сервисов: Bank 83%, Coordinator 82%,
+Knowledge 91%, Web BFF 81%, Profile 86%, Voice 94%; агрегированное покрытие
+проекта по Codecov выше 80%. Изолированный Compose FakeLLM прошёл 11 из 11 приёмочных кейсов; p50 2,16 с, p95 8,63 с. Точная модель, SHA и ограничения Gate D фиксируются в [матрице доказательств](docs/evidence-index.md).
 
 Демостенд MX проводит синтетический платёж через АБС, BISS и банк получателя и показывает подтверждения, зачисление, возврат и сверку. Можно открыть карточку в браузере или проверить передачу событий через локальный Kafka. [Запуск и сценарии MX](services/bank/MX.md)
 
