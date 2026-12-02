@@ -69,7 +69,7 @@ docker compose --env-file .env.example -p bbagent-acceptance \
   -f docker-compose.yml -f docker-compose.acceptance.yml up --build -d --wait --wait-timeout 600
 ```
 
-[Runbook приёмки](docs/acceptance-runbook.md) · [Матрица доказательств](docs/evidence-index.md) · [Запуск и отчёт OpenRouter](docs/openrouter-acceptance.md) · [Защита данных](docs/production-architecture-and-llm-security.md)
+[Runbook приёмки](docs/acceptance-runbook.md) · [Матрица доказательств](docs/evidence-index.md) · [Запуск и отчёт OpenRouter](docs/openrouter-acceptance.md) · [Защита данных](docs/production-architecture-and-llm-security.md) · [Демо с реальной SMS](docs/sms-demo-runbook.md)
 
 ## Документы
 
