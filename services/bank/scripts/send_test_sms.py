@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -14,10 +15,19 @@ from app.sms import SmsDeliveryError, build_sms_gateway  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phone", help="E.164 phone number, for example +375295576128")
-    parser.add_argument("--code", default="123456", help="six-digit demo code")
+    parser.add_argument(
+        "--code",
+        default=os.getenv("BANK_OTP_CODE", "123456"),
+        help="six-digit demo code (defaults to BANK_OTP_CODE)",
+    )
     args = parser.parse_args()
 
-    gateway = build_sms_gateway()
+    try:
+        gateway = build_sms_gateway()
+    except RuntimeError as exc:
+        print(f"configuration error: {exc}", file=sys.stderr)
+        return 2
+
     print(f"gateway={type(gateway).__name__}")
     try:
         gateway.send(args.phone, args.code)

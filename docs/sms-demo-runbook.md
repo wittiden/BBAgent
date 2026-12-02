@@ -20,7 +20,9 @@ and is applied when the Keycloak bootstrap runs.
 
 ## 1. Configure the provider
 
-Copy `.env.example` to `.env` and choose **one** provider.
+Copy `.env.example` to `.env` and choose **one** provider. In this workspace
+`.env` is already created with `BANK_SMS_REQUIRED=true`; fill the provider
+credentials below.
 
 ### SMSGate (Android phone with the SIM card)
 
@@ -73,7 +75,8 @@ On a fresh stack the seed phone is applied automatically. If the Keycloak realm
 already exists, re-run the bootstrap after pulling the change:
 
 ```powershell
-docker compose --env-file .env run --rm keycloak_bootstrap
+docker compose -f docker-compose.yml -f docker-compose.sms-demo.yml `
+  --env-file .env run --rm keycloak_bootstrap
 ```
 
 The bootstrap updates the existing `accountant` user's phone attribute.
@@ -83,8 +86,8 @@ The bootstrap updates the existing `accountant` user's phone attribute.
 Send a test SMS from inside the bank container:
 
 ```powershell
-docker compose --env-file .env exec bank `
-  python scripts/send_test_sms.py +375295576128 --code 123456
+docker compose -f docker-compose.yml -f docker-compose.sms-demo.yml --env-file .env `
+  exec bank python scripts/send_test_sms.py +375295576128 --code 123456
 ```
 
 Expected output:
