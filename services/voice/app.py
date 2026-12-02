@@ -84,21 +84,23 @@ async def speech(body: SpeechRequest, request: Request):
     client = getattr(request.app.state, "openrouter_client", None)
     audio = bytearray()
     try:
-        async with (nullcontext(client) if client is not None else _openrouter_client()) as connection:
-            async with connection.stream(
+        async with (
+            (nullcontext(client) if client is not None else _openrouter_client()) as connection,
+            connection.stream(
                 "POST", OPENROUTER_SPEECH_URL,
                 headers={"Authorization": f"Bearer {OPENROUTER_API_KEY}"},
                 json={"model": OPENROUTER_TTS_MODEL, "voice": OPENROUTER_TTS_VOICE,
                       "input": text, "response_format": "mp3",
                       "provider": {"zdr": True, "data_collection": "deny"}},
-            ) as response:
-                response.raise_for_status()
-                if not response.headers.get("content-type", "").startswith("audio/"):
-                    raise ValueError("Invalid speech content type")
-                async for chunk in response.aiter_bytes():
-                    if len(audio) + len(chunk) > MAX_SPEECH_BYTES:
-                        raise ValueError("Speech exceeds limit")
-                    audio.extend(chunk)
+            ) as response,
+        ):
+            response.raise_for_status()
+            if not response.headers.get("content-type", "").startswith("audio/"):
+                raise ValueError("Invalid speech content type")
+            async for chunk in response.aiter_bytes():
+                if len(audio) + len(chunk) > MAX_SPEECH_BYTES:
+                    raise ValueError("Speech exceeds limit")
+                audio.extend(chunk)
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("OpenRouter speech failed type=%s", type(exc).__name__)
         raise HTTPException(503, "Speech synthesis is unavailable") from None

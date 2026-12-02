@@ -32,8 +32,8 @@
 Из `services/web` в двух терминалах:
 
 ```powershell
-python -m pip install -r requirements-dev.txt
-python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+uv sync --locked
+uv run --locked uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
 ```powershell
@@ -54,7 +54,7 @@ npm.cmd run dev
 5. Для выбора получателя отправьте «Заплати Агро 300 BYN». Для отказа на исходном балансе отправьте «Заплати ООО Ромашка 3700 BYN».
 
 ```powershell
-python -m e2e.api_smoke
+uv run --locked python -m e2e.api_smoke
 npx.cmd playwright install chromium
 npm.cmd test
 ```
@@ -78,8 +78,8 @@ docker compose --env-file .env.example -p bbagent-acceptance `
 Укажите учётные данные синтетической сессии в переменных `BBAGENT_ACCEPTANCE_USERNAME` и `BBAGENT_ACCEPTANCE_PASSWORD`. Запустите из папки `services/web`.
 
 ```powershell
-python -m e2e.integrated_acceptance --url http://127.0.0.1:18000
-python -m e2e.release_acceptance --project bbagent-acceptance --port 18000 `
+uv run --locked python -m e2e.integrated_acceptance --url http://127.0.0.1:18000
+uv run --locked python -m e2e.release_acceptance --project bbagent-acceptance --port 18000 `
   --hardware "local acceptance host" --output acceptance-report.json
 ```
 

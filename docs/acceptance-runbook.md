@@ -70,13 +70,15 @@ uv run --locked --project services/bank pytest -q services/bank/tests
 uv run --project services/coordinator pytest -q services/coordinator/tests
 
 # Knowledge (the integration test needs the disposable DSN)
-$env:PYTHONPATH = "src"
 $env:KNOWLEDGE_TEST_DATABASE_URL = "postgresql+psycopg://knowledge:knowledge_dev@127.0.0.1:5432/knowledge"
-uv run --no-project --python 3.13 --with-requirements services/knowledge/requirements-dev.txt pytest -q services/knowledge/tests
+Push-Location services/knowledge
+uv run --locked pytest -q tests
+Pop-Location
 
 # Web BFF and build
-$env:PYTHONPATH = "."
-uv run --no-project --python 3.13 --with-requirements services/web/requirements-dev.txt pytest -q services/web/tests
+Push-Location services/web
+uv run --locked pytest -q tests
+Pop-Location
 npm.cmd run build --prefix services/web
 
 # Playwright demo suite

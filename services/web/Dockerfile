@@ -11,8 +11,12 @@ RUN npm run build
 
 FROM python:3.12-slim
 
+COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /bin/
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
@@ -20,12 +24,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-COPY services/web/requirements.txt ./
-RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
+COPY services/web/pyproject.toml services/web/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY services/web/backend ./backend
 COPY services/bank/app/mx_schemas ./mx_schemas
 COPY --from=frontend /app/dist ./dist
+ENV PATH="/app/.venv/bin:$PATH"
 
 RUN useradd --create-home --shell /bin/sh appuser \
     && mkdir -p /app/data \

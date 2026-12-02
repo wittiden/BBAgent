@@ -1,0 +1,35 @@
+[project]
+name = "bbagent-web"
+version = "0.1.0"
+description = "BBAgent web BFF and browser-facing API"
+requires-python = ">=3.12"
+dependencies = [
+  "aiokafka>=0.12,<1",
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "lxml>=6.2.1,<7",
+  "psycopg[binary]>=3.1,<4",
+  "psycopg_pool>=3.2,<4",
+  "python-multipart>=0.0.12,<1",
+  "slowapi>=0.1.9,<1",
+  "uvicorn[standard]>=0.34,<1",
+]
+
+[dependency-groups]
+dev = [
+  "httpx2>=2.17,<3",
+  "pytest>=8,<10",
+  "pytest-cov>=6,<8",
+  "ruff>=0.17,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

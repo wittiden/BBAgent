@@ -6,7 +6,8 @@
 !services/web/index.html
 !services/web/tsconfig.json
 !services/web/vite.config.js
-!services/web/requirements.txt
+!services/web/pyproject.toml
+!services/web/uv.lock
 !services/web/src/
 !services/web/src/**
 !services/web/backend/

@@ -40,10 +40,9 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
       - name: Install locked dependencies
-        run: |
-          python -m pip install uv==0.13.5
-          uv sync --locked --project services/bank
+        run: uv sync --locked --project services/bank
       - name: Check bank and coordinator
         run: |
           uv run --locked --project services/bank ruff check --config services/bank/pyproject.toml services/bank/mx_demo services/bank/scripts services/bank/tests/test_mx_flow.py services/bank/tests/test_mx_projection.py services/coordinator/mx_projection.py
