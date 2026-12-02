@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID, uuid4
 
@@ -91,6 +92,13 @@ SHOW_DEMO_CREDENTIALS = os.getenv("BBAGENT_SHOW_DEMO_CREDENTIALS", "").strip().l
 }
 DEMO_PASSWORD = os.getenv("KC_BOOTSTRAP_USER_PASSWORD", "").strip()
 DEMO_ACCOUNTS = frozenset({"accountant", "director", "viewer", "bank_admin"})
+SHOW_MOCK_OTP = os.getenv("BBAGENT_SHOW_MOCK_OTP", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+MOCK_OTP_CODE = os.getenv("BANK_OTP_MOCK_CODE", "0000").strip()
 BANK_TIMEOUT = float(os.getenv("BBAGENT_BANK_TIMEOUT", "3.0"))
 PROFILE_TIMEOUT = float(os.getenv("BBAGENT_PROFILE_TIMEOUT", "3.0"))
 AUTH_TIMEOUT = float(os.getenv("BBAGENT_AUTH_TIMEOUT", "5.0"))
@@ -1248,7 +1256,8 @@ async def challenge(
                 data = data | {"status": "waiting_confirmation", "answer": DEFAULT_ANSWERS["waiting_confirmation"]}
                 replace(row, data)
     eligible(data, payment, body.version)
-    token, expires = secrets.token_urlsafe(32), time.time() + 300
+    token = secrets.token_urlsafe(32)
+    expires_in = 300
     phone_masked = None
     if BROKERS:
         signer_id = _parse_int_id(actor["actor"], "В профиле отсутствует идентификатор подписанта.")
@@ -1284,16 +1293,26 @@ async def challenge(
                     delivery = {}
                 if isinstance(delivery, dict) and isinstance(delivery.get("phoneMasked"), str):
                     phone_masked = delivery["phoneMasked"]
+                if isinstance(delivery, dict) and isinstance(delivery.get("expiresAt"), str):
+                    try:
+                        deadline = datetime.fromisoformat(delivery["expiresAt"])
+                        if deadline.tzinfo is None:
+                            deadline = deadline.replace(tzinfo=UTC)
+                        expires_in = max(1, min(expires_in, int(deadline.timestamp() - time.time())))
+                    except (TypeError, ValueError):
+                        pass
         except httpx.HTTPError:
             raise HTTPException(502, "Не удалось запросить SMS. Повторите попытку.")
-    STORE.upsert_challenge(payment_id, actor["id"], body.version, token, expires)
+    STORE.upsert_challenge(payment_id, actor["id"], body.version, token, time.time() + expires_in)
     result.headers["Cache-Control"] = "no-store"
     demo_code = "4201" if not BROKERS else os.getenv("BBAGENT_SYNTHETIC_OTP_CODE", "").strip()
+    mock_code = MOCK_OTP_CODE if SHOW_MOCK_OTP and BROKERS else ""
     return {
         "token": token,
-        "expires_in": 180,
+        "expires_in": expires_in,
         "phone_masked": phone_masked,
         "demo_code": demo_code if re.fullmatch(r"[0-9]{4}", demo_code) else None,
+        "mock_code": mock_code if re.fullmatch(r"[0-9]{4}", mock_code) else None,
     }
 
 

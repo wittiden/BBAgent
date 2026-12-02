@@ -85,7 +85,7 @@ type DocumentReview =
   | { status: 'failed'; name: string; error: string }
   | { status: 'ready'; name: string; text: string; fields: DocumentFields; mx?: MxDocument; canUseFields: boolean }
   | { status: 'inserted'; name: string };
-type Challenge = { token: string; demo_code?: string; phone_masked?: string };
+type Challenge = { token: string; demo_code?: string; phone_masked?: string; mock_code?: string; expires_in?: number };
 
 class ApiError extends Error {
   status: number;
@@ -373,6 +373,11 @@ function formatTimestamp(value: string) {
   return parsed.toLocaleString('ru-BY', { timeZone: 'Europe/Minsk' }) + ' (Минск)';
 }
 
+function formatRemaining(seconds: number) {
+  const safe = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+}
+
 function mutate<T>(session: Session, path: string, body: object, method = 'POST', headers: Record<string, string> = {}, signal?: AbortSignal) {
   return api<T>(path, {
     method,
@@ -428,6 +433,7 @@ function PaymentCard({
 }) {
   const [challenge, setChallenge] = useState<Challenge>();
   const [code, setCode] = useState('');
+  const [remaining, setRemaining] = useState<number>();
   const [codeError, setCodeError] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -544,6 +550,20 @@ function PaymentCard({
   useEffect(() => {
     if (error && active && !challenge) challengeButton.current?.focus();
   }, [error, active, challenge]);
+
+  useEffect(() => {
+    if (!challenge?.expires_in) { setRemaining(undefined); return; }
+    const deadline = Date.now() + challenge.expires_in * 1000;
+    const tick = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [challenge]);
+
+  const codeExpired = remaining === 0;
+  const validityText = remaining == null
+    ? 'Действует 5 минут.'
+    : codeExpired ? 'Код истёк. Запросите новый.' : `Действует ${formatRemaining(remaining)}.`;
 
   return <section className="payment" data-status={run.status} aria-label="Карточка платежа">
     <div className="cardhead"><strong>Платёж</strong><span className="status" role="status">{active || run.status === 'cancelled' ? runLabels[run.status] : run.bank_status ?? (
@@ -683,6 +703,10 @@ function PaymentCard({
       }} onSubmit={event => {
         event.preventDefault();
         const trimmedCode = code.trim();
+        if (codeExpired) {
+          setCodeError('Код истёк. Запросите новый SMS-код.');
+          return;
+        }
         if (!/^\d{4}$/.test(trimmedCode)) {
           setCodeError('Введите 4-значный цифровой код из SMS.');
           return;
@@ -699,7 +723,7 @@ function PaymentCard({
           await refresh();
         });
       }}>
-        <label>SMS-код<input autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4}" maxLength={4} value={code} aria-invalid={!!codeError} aria-describedby={challenge.demo_code ? 'otp-help-' + payment.id : undefined}
+        <label>SMS-код<input autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4}" maxLength={4} value={code} aria-invalid={!!codeError} aria-describedby={challenge.demo_code || challenge.mock_code ? 'otp-help-' + payment.id : undefined}
           onBlur={() => {
             const trimmed = code.trim();
             if (trimmed && !/^\d{4}$/.test(trimmed)) setCodeError('Введите 4-значный цифровой код из SMS.');
@@ -711,10 +735,11 @@ function PaymentCard({
           }} />
           {codeError && <span className="field-error" role="alert">{codeError}</span>}
         </label>
-        {challenge.demo_code ? <p className="hint" id={'otp-help-' + payment.id}>Тестовый код: {challenge.demo_code}. Действует 5 минут.</p>
-          : <p className="hint">SMS с кодом отправлен{challenge.phone_masked ? ' на ' + challenge.phone_masked : ''}. Действует 5 минут.</p>}
+        {challenge.demo_code ? <p className="hint" id={'otp-help-' + payment.id}>Тестовый код: {challenge.demo_code}. {validityText}</p>
+          : <p className="hint" id={'otp-help-' + payment.id}>SMS с кодом отправлен{challenge.phone_masked ? ' на ' + challenge.phone_masked : ''}. {validityText}</p>}
+        {challenge.mock_code && <p className="hint">Если SMS не пришло, введите мок-код {challenge.mock_code}. {validityText}</p>}
         <div className="actions">
-          <button disabled={busy} aria-busy={busy}>
+          <button disabled={busy || codeExpired} aria-busy={busy}>
             {busy && <span className="spinner" aria-hidden="true" />}
             {busy ? 'Отправка…' : 'Подписать и отправить'}
           </button>

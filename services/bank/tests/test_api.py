@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.errors import BankError
 from app.profile_grpc.client import BankUser
+from app.sms import SmsDeliveryError
 from app.store import BankStore
 
 REQUEST_ID = "7bc0d13f-4911-4aeb-894e-83c258c628c1"
@@ -199,6 +200,36 @@ def test_otp_is_sent_to_the_profile_phone_and_requires_a_phone(client: TestClien
     )
     assert missing_phone.status_code == 422
     assert missing_phone.json()["code"] == "PHONE_REQUIRED"
+
+
+def test_mock_otp_keeps_challenge_when_sms_delivery_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = client.app.state.bank_store
+    store.mock_otp_enabled = True
+    store.mock_otp_code = "0000"
+    store.otp_code = "0000"
+
+    def fail(*_args: object) -> None:
+        raise SmsDeliveryError("provider down")
+
+    monkeypatch.setattr(client.app.state.sms_gateway, "send", fail)
+    document_id = create_ready_draft(client)
+    challenge = client.post(
+        f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/otp",
+        headers=headers(),
+        json={"signerId": 30700047},
+    )
+
+    assert challenge.status_code == 201
+    assert challenge.json()["mockCodeAvailable"] is True
+    signed = client.post(
+        f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign",
+        headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000099"}),
+        json={"signerId": 30700047, "signType": "OTP_SMS", "signature": "0000"},
+    )
+    assert signed.status_code == 200
+    assert signed.json()["status"]["id"] == 17020
 
 
 def test_routes_use_profile_identity_and_archive_client_fixture(client: TestClient) -> None:

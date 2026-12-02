@@ -339,10 +339,27 @@ class BankStore:
         self.schema_name = schema_name
         self.drop_schema_on_close = drop_schema_on_close
         self.seed_path = Path(seed_path or os.getenv("BANK_SEED_PATH", str(DEFAULT_SEED_PATH)))
+        allow_mock_otp = os.getenv("BANK_ALLOW_MOCK_OTP", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        mock_otp_code = os.getenv("BANK_OTP_MOCK_CODE", "0000").strip()
+        if allow_mock_otp and not re.fullmatch(r"[0-9]{4}", mock_otp_code):
+            raise ValueError("BANK_OTP_MOCK_CODE must contain exactly four digits")
+        self.mock_otp_enabled = allow_mock_otp
+        self.mock_otp_code = mock_otp_code if allow_mock_otp else None
         live_sms = os.getenv("BANK_SMS_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
-        self.otp_code = otp_code if otp_code is not None else (
-            None if live_sms else os.getenv("BANK_OTP_CODE", "1234")
-        )
+        if otp_code is not None:
+            self.otp_code = otp_code
+        elif self.mock_otp_code is not None:
+            # Demo fallback: the challenge always uses the known mock code, even in live-SMS mode.
+            self.otp_code = self.mock_otp_code
+        elif live_sms:
+            self.otp_code = None
+        else:
+            self.otp_code = os.getenv("BANK_OTP_CODE", "1234")
         self.otp_ttl_seconds = max(1, int(os.getenv("BANK_OTP_TTL_SECONDS", "300")))
         self.mx = MxEngine()
         self._seed = json.loads(self.seed_path.read_text(encoding="utf-8"))

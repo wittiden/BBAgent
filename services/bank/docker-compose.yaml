@@ -6,6 +6,8 @@ services:
       BANK_DB_URL: ${BANK_DB_URL:?Configure the PostgreSQL DSN reachable from the bank container}
       BANK_OTP_CODE: ${BANK_OTP_CODE:-1234}
       BANK_OTP_TTL_SECONDS: ${BANK_OTP_TTL_SECONDS:-300}
+      BANK_ALLOW_MOCK_OTP: ${BANK_ALLOW_MOCK_OTP:-false}
+      BANK_OTP_MOCK_CODE: ${BANK_OTP_MOCK_CODE:-0000}
       BANK_SEED_PATH: /app/app/data/seed.json
       PROFILE_GRPC_TARGET: ${PROFILE_GRPC_TARGET:-backend:50051}
       BANK_KAFKA_BOOTSTRAP: ${BANK_KAFKA_BOOTSTRAP:-}

@@ -308,13 +308,19 @@ def issue_otp(
     try:
         request.app.state.sms_gateway.send(phone, code)
     except SmsDeliveryError as exc:
-        _store(request).revoke_otp(result["challengeId"])
-        raise BankError(
-            502,
-            "SMS_DELIVERY_FAILED",
-            "Не удалось отправить SMS с кодом подтверждения. Повторите попытку.",
-        ) from exc
+        if not getattr(request.app.state.bank_store, "mock_otp_enabled", False):
+            _store(request).revoke_otp(result["challengeId"])
+            raise BankError(
+                502,
+                "SMS_DELIVERY_FAILED",
+                "Не удалось отправить SMS с кодом подтверждения. Повторите попытку.",
+            ) from exc
+        error_logger.warning(
+            "SMS delivery failed; keeping the challenge for the demo mock code challenge_id=%s",
+            result.get("challengeId"),
+        )
     result["phoneMasked"] = mask_phone(phone)
+    result["mockCodeAvailable"] = bool(getattr(request.app.state.bank_store, "mock_otp_enabled", False))
     return JSONResponse(status_code=201, content=result)
 
 

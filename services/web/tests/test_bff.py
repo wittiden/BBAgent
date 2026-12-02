@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, quote_plus, urlsplit
@@ -231,6 +232,51 @@ def test_profile_reads_name_and_phone_from_profile_service(monkeypatch):
         "password": "demo-pass",
         "can_sign": True,
     }
+
+
+def test_challenge_returns_mock_code_and_actual_ttl(monkeypatch):
+    client = TestClient(app)
+    csrf = client.get("/session").json()["csrf"]
+    sid = client.cookies["bbagent"]
+    STORE.set_session_actor_client(sid, "10", "20", 1)
+    monkeypatch.setattr(web_app, "BROKERS", "kafka:9092")
+    monkeypatch.setattr(web_app, "BANK_URL", "http://bank:8000")
+    monkeypatch.setattr(web_app, "SHOW_MOCK_OTP", True)
+    monkeypatch.setattr(web_app, "MOCK_OTP_CODE", "0000")
+    _create_kafka_draft(client, csrf, key="mock-otp-draft", payment_id="p-mock-otp", doc_id="2001")
+    expires_at = (datetime.now(UTC) + timedelta(seconds=120)).isoformat()
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            request = httpx.Request("POST", url)
+            if url.endswith("/otp"):
+                return httpx.Response(
+                    201,
+                    json={"challengeId": "c-mock", "expiresAt": expires_at},
+                    request=request,
+                )
+            raise AssertionError(f"Unexpected POST {url}")
+
+    with patch("backend.app.httpx.AsyncClient", MockClient):
+        response = client.post(
+            "/payments/p-mock-otp/challenge",
+            headers={"X-CSRF-Token": csrf},
+            json={"version": 1},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mock_code"] == "0000"
+    assert 100 <= body["expires_in"] <= 120
 
 
 def test_confirm_timeout_before_sign_allows_retry_and_new_challenge():

@@ -31,9 +31,12 @@ SMSGATE_USERNAME=<username from the SMSGate app>
 SMSGATE_PASSWORD=<password from the SMSGate app>
 SMSGATE_URL=https://api.sms-gate.app/3rdparty/v1/messages
 BANK_SMS_REQUIRED=true
+BANK_ALLOW_MOCK_OTP=true
+BANK_OTP_MOCK_CODE=0000
 BANK_OTP_CODE=1234
 KC_BOOTSTRAP_ACCOUNTANT_PHONE=<demo signer's number in E.164 format>
 BBAGENT_OTP_SMS_TIMEOUT=20
+BBAGENT_SHOW_MOCK_OTP=true
 ```
 
 The SMSGate app must be running, connected to the cloud, and the SIM card must
@@ -50,13 +53,22 @@ SMSGATE_PASSWORD=
 BANK_SMS_WEBHOOK_URL=https://your-provider.example/send
 BANK_SMS_WEBHOOK_TOKEN=<bearer token>
 BANK_SMS_REQUIRED=true
+BANK_ALLOW_MOCK_OTP=true
+BANK_OTP_MOCK_CODE=0000
 BANK_OTP_CODE=1234
 KC_BOOTSTRAP_ACCOUNTANT_PHONE=<demo signer's number in E.164 format>
 BBAGENT_OTP_SMS_TIMEOUT=20
+BBAGENT_SHOW_MOCK_OTP=true
 ```
 
 The webhook receives the recipient in `to` and the OTP text in `message`.
 Use an HTTPS URL.
+
+The real-SMS overlay also enables the demo fallback:
+`BANK_ALLOW_MOCK_OTP=true`, `BANK_OTP_MOCK_CODE=0000` and
+`BBAGENT_SHOW_MOCK_OTP=true`. If the provider is unavailable, the bank keeps
+the challenge and the code `0000` remains usable. This is demo-only; production
+sets both flags to false.
 
 ## 2. Start the stack with the real-SMS overlay
 
@@ -116,10 +128,13 @@ the bank should not start in that case when `BANK_SMS_REQUIRED=true`.
 3. Create or open a payment draft (the standard demo amount is
    `1 500 BYN`, which is within the accountant's `5 000 BYN` limit).
 4. Click **Получить SMS-код**.
-5. Read the code from the SMS on `+375295576128` and enter it.
+5. Read the code from the SMS on `+375295576128` and enter it. If SMS delivery
+   failed, enter the demo mock code `0000` (shown in the card when
+   `BBAGENT_SHOW_MOCK_OTP=true`).
 6. Confirm the payment.
 
-The UI shows only the masked phone in real-SMS mode.
+The card shows the remaining validity time of the code. The UI shows only the
+masked phone in real-SMS mode.
 
 ## Troubleshooting
 

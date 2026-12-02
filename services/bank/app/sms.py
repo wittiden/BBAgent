@@ -161,6 +161,10 @@ def _sms_required() -> bool:
     return os.getenv("BANK_SMS_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _mock_otp_enabled() -> bool:
+    return os.getenv("BANK_ALLOW_MOCK_OTP", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _smsgate_device_key(device_id: str) -> tuple[rsa.RSAPublicKey, int] | None:
     public_key = os.getenv("SMSGATE_DEVICE_PUBLIC_KEY", "").strip()
     key_version = os.getenv("SMSGATE_DEVICE_KEY_VERSION", "").strip()
@@ -194,11 +198,17 @@ def build_sms_gateway() -> SmsGateway:
             _smsgate_device_key(device_id),
         )
 
-    if _sms_required():
+    if _sms_required() and not _mock_otp_enabled():
         raise RuntimeError(
             "BANK_SMS_REQUIRED is set, but no SMS provider is configured. "
             "Set BANK_SMS_WEBHOOK_URL or SMSGATE_USERNAME/SMSGATE_PASSWORD."
         )
 
-    logger.warning("SMS provider is not configured; using the logging gateway")
+    if _mock_otp_enabled():
+        logger.warning(
+            "SMS provider is not configured; using the logging gateway because "
+            "the demo mock OTP fallback is enabled"
+        )
+    else:
+        logger.warning("SMS provider is not configured; using the logging gateway")
     return LoggingSmsGateway()

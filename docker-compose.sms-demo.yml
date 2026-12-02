@@ -17,10 +17,15 @@ services:
   bank:
     environment:
       BANK_SMS_REQUIRED: "true"
+      BANK_ALLOW_MOCK_OTP: "${BANK_ALLOW_MOCK_OTP:-true}"
+      BANK_OTP_MOCK_CODE: "${BANK_OTP_MOCK_CODE:-0000}"
   web:
     environment:
       BBAGENT_OTP_SMS_TIMEOUT: ${BBAGENT_OTP_SMS_TIMEOUT:-20}
-      # Never show the OTP in the UI when a real SMS is expected.
+      # Hide the synthetic demo code; the explicit mock fallback is shown separately.
       BBAGENT_SYNTHETIC_OTP_CODE: ""
       # Demo-only: show the demo login password in the profile panel.
       BBAGENT_SHOW_DEMO_CREDENTIALS: "true"
+      # Demo-only: always offer the known mock OTP if SMS delivery is unavailable.
+      BBAGENT_SHOW_MOCK_OTP: "true"
+      BANK_OTP_MOCK_CODE: "${BANK_OTP_MOCK_CODE:-0000}"
