@@ -756,6 +756,7 @@ class BankStore:
                 (account_number,),
             ).fetchone()
             if row is None:
+                self._validate_iban(account_number)
                 raise BankError(404, "ACCOUNT_NOT_FOUND", f"Счет {account_number} не найден")
             balance = Decimal(row["balance"])
             reserved = db.execute(
@@ -1746,7 +1747,7 @@ class BankStore:
 
     def _validate_signature(self, body: dict[str, Any]) -> None:
         if body["signType"] == "OTP_SMS":
-            if not re.fullmatch(r"[0-9]{4}", body["signature"]) or (
+            if not re.fullmatch(r"(?:[0-9]{4}|[0-9]{6})", body["signature"]) or (
                 self.otp_code is not None and body["signature"] != self.otp_code
             ):
                 raise BankError(422, "INVALID_OTP", "Неверный или истекший одноразовый код")

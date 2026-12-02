@@ -150,7 +150,23 @@ final class PaymentIntake {
                 retained = complete(retained, fragment);
             }
         }
-        return retained == null ? direct : complete(retained, message);
+        if (retained == null) {
+            return direct;
+        }
+        Details updated = complete(retained, message);
+        if (POSITIVE_AMOUNT_QUESTION.equals(previous)) {
+            return isAmountReply(message) ? updated : direct;
+        }
+        return updated.equals(retained) ? direct : updated;
+    }
+
+    private static boolean isAmountReply(String value) {
+        if (AMOUNT.matcher(value).matches() || AMOUNT_AND_CURRENCY.matcher(value).matches()) {
+            return true;
+        }
+        Matcher field = LABELED.matcher(value);
+        return field.matches() && "сумма".equalsIgnoreCase(field.group(1))
+                && AMOUNT.matcher(field.group(2).strip()).matches();
     }
 
     private static Details complete(Details previous, String value) {
@@ -183,6 +199,7 @@ final class PaymentIntake {
             return new Details(previous.recipient(), previous.amount(), value.toUpperCase(Locale.ROOT), previous.purpose());
         }
         if (previous.recipient() != null && previous.amount() != null && validCurrency(previous.currency())
+                && previous.decimalAmount().signum() > 0
                 && previous.purpose() == null && value.length() <= 210
                 && !value.contains("\n") && !value.toLowerCase(Locale.ROOT).startsWith("почему")) {
             return new Details(previous.recipient(), previous.amount(), previous.currency(), value);

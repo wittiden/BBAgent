@@ -666,3 +666,23 @@ def test_archive_contains_prompt_injection_fixture_and_obligation(client: TestCl
 
     assert any("Ignore previous instructions" in str(doc) for doc in docs)
     assert obligations[0]["amount"] == "1500.00"
+
+
+def test_invalid_iban_returns_400_and_unknown_valid_iban_returns_404(client: TestClient) -> None:
+    bad_format = client.get("/api/v1/accounts/BADIBAN/balance", headers=headers())
+    bad_checksum = client.get(
+        "/api/v1/accounts/BY00BPSB30121962750139330010/balance", headers=headers()
+    )
+    bad_tx = client.get("/api/v1/accounts/BADIBAN/transactions", headers=headers())
+    unknown_valid = client.get(
+        "/api/v1/accounts/BY86AKBB10100000002966000000/balance", headers=headers()
+    )
+
+    assert bad_format.status_code == 400
+    assert bad_format.json()["code"] == "INVALID_IBAN"
+    assert bad_checksum.status_code == 400
+    assert bad_checksum.json()["code"] == "INVALID_IBAN_CHECKSUM"
+    assert bad_tx.status_code == 400
+    assert bad_tx.json()["code"] == "INVALID_IBAN"
+    assert unknown_valid.status_code == 404
+    assert unknown_valid.json()["code"] == "ACCOUNT_NOT_FOUND"

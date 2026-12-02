@@ -505,6 +505,48 @@ class FakeCheckpoint1ScenariosTest {
     }
 
     @Test
+    void switchesTopicAfterNegativeAmountClarificationWithoutRepeatingPaymentPrompt() throws Exception {
+        ObjectNode request = mapper.readTree("""
+                {
+                  "schema_version": 1, "run_id": "run_switch", "step_id": "sw_1", "trace_id": "trace_sw",
+                  "message": "Какой у меня баланс на счёте?",
+                  "history": [
+                    {"role":"user","content":"Оплати ООО Ромашка -150 BYN"},
+                    {"role":"assistant","content":"Сумма платежа должна быть больше нуля. Укажите корректную сумму."},
+                    {"role":"user","content":"Какой у меня баланс на счёте?"}
+                  ],
+                  "observations": [],
+                  "allowed_actions": ["bank_read", "clarify", "answer"]
+                }
+                """).asObject();
+        mvc.perform(step(request.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("bank_read"))
+                .andExpect(jsonPath("$.arguments.operation").value("list_accounts"));
+    }
+
+    @Test
+    void acceptsPositiveAmountReplyAfterNegativeAmountClarification() throws Exception {
+        ObjectNode request = mapper.readTree("""
+                {
+                  "schema_version": 1, "run_id": "run_fix_amt", "step_id": "fa_1", "trace_id": "trace_fa",
+                  "message": "150 BYN",
+                  "history": [
+                    {"role":"user","content":"Оплати ООО Ромашка -150 BYN за услуги"},
+                    {"role":"assistant","content":"Сумма платежа должна быть больше нуля. Укажите корректную сумму."},
+                    {"role":"user","content":"150 BYN"}
+                  ],
+                  "observations": [],
+                  "allowed_actions": ["bank_read", "clarify", "answer"]
+                }
+                """).asObject();
+        mvc.perform(step(request.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("bank_read"))
+                .andExpect(jsonPath("$.arguments.operation").value("find_counterparty"));
+    }
+
+    @Test
     void explainsAnEmptySearchWithItsBankObservation() throws Exception {
         ObjectNode request = mapper.readTree("""
                 {
