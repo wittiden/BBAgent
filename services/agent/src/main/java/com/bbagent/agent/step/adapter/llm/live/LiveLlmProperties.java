@@ -15,10 +15,10 @@ public class LiveLlmProperties {
 
     private String provider = "openai-compatible";
     private String role = "executor";
-    private int maxInputUnits = 24000;
+    private int maxInputUnits = 128000;
     private String baseUrl = "https://openrouter.ai/api/v1";
     private String chatCompletionsPath = "/chat/completions";
-    private String model = "qwen/qwen3.5-9b";
+    private String model = "deepseek/deepseek-v4.1-flash-1017";
     private String apiKey = "";
     private String authHeaderName = "Authorization";
     private String authScheme = "Bearer";
@@ -26,7 +26,7 @@ public class LiveLlmProperties {
     private Long connectTimeoutMs;
     private List<String> allowedHosts = new ArrayList<>(List.of("localhost", "127.0.0.1"));
     private double temperature = 0.1;
-    private Integer maxTokens = 1024;
+    private Integer maxTokens = 4096;
     private String responseFormatType;
     private String httpReferer;
     private String xTitle;
@@ -56,10 +56,10 @@ public class LiveLlmProperties {
 
     public Integer resolvedMaxTokens() {
         if (maxTokens == null) {
-            return 1024;
+            return 4096;
         }
-        if (maxTokens <= 0 || maxTokens > 4096) {
-            throw new IllegalArgumentException("agent.llm.max-tokens must be between 1 and 4096");
+        if (maxTokens <= 0 || maxTokens > 8192) {
+            throw new IllegalArgumentException("agent.llm.max-tokens must be between 1 and 8192");
         }
         return maxTokens;
     }

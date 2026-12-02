@@ -16,6 +16,7 @@ class KeycloakConfig(BaseConfig):
     KC_VERIFY_SSL: bool = False
     KC_BOOTSTRAP_ON_STARTUP: bool = True
     KC_BOOTSTRAP_USER_PASSWORD: str = "bbagent-demo-123"
+    KC_BOOTSTRAP_ACCOUNTANT_PHONE: str = ""
     KC_APP_REDIRECT_URI: str = ""
 
 

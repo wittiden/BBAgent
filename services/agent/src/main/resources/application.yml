@@ -10,13 +10,14 @@ agent:
     provider: ${AGENT_LLM_PROVIDER:openrouter}
     base-url: ${AGENT_LLM_BASE_URL:https://openrouter.ai/api/v1}
     chat-completions-path: ${AGENT_LLM_CHAT_PATH:/chat/completions}
-    model: ${OPENROUTER_CHAT_MODEL:qwen/qwen3.5-9b}
+    model: ${OPENROUTER_CHAT_MODEL:deepseek/deepseek-v4.1-flash-1017}
     api-key: ${OPENROUTER_API_KEY:}
     response-format-type: ${AGENT_LLM_RESPONSE_FORMAT_TYPE:json_schema}
     timeout-ms: ${AGENT_LLM_TIMEOUT_MS:24000}
     allow-open-router: true
     temperature: ${AGENT_LLM_TEMPERATURE:0.1}
-    max-tokens: ${AGENT_LLM_MAX_TOKENS:1024}
+    max-tokens: ${AGENT_LLM_MAX_TOKENS:4096}
+    max-input-units: ${AGENT_LLM_MAX_INPUT_UNITS:128000}
     http-referer: ${AGENT_LLM_HTTP_REFERER:}
     x-title: ${AGENT_LLM_X_TITLE:}
     allowed-hosts: ${AGENT_LLM_ALLOWED_HOSTS:openrouter.ai:443}

@@ -89,7 +89,7 @@ class AgentApplicationTests {
         assertThat(baseEnvironment.getProperty("server.port")).isEqualTo("8080");
         assertThat(baseEnvironment.getProperty("agent.llm.provider")).isEqualTo("openrouter");
         assertThat(baseEnvironment.getProperty("agent.llm.base-url")).isEqualTo("https://openrouter.ai/api/v1");
-        assertThat(baseEnvironment.getProperty("agent.llm.model")).isEqualTo("qwen/qwen3.5-9b");
+        assertThat(baseEnvironment.getProperty("agent.llm.model")).isEqualTo("deepseek/deepseek-v4.1-flash-1017");
         assertThat(baseEnvironment.getProperty("agent.llm.api-key")).isEmpty();
         assertThat(baseEnvironment.getProperty("agent.llm.timeout-ms")).isEqualTo("24000");
         assertThat(baseEnvironment.getProperty("agent.security.service-token")).isEmpty();

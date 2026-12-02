@@ -328,6 +328,7 @@ def test_forecast_multi_account_labeling_recurring_and_inflows(bank_store: BankS
             "days": 26,
         }
         assert len(fc_all["assumptions"]) >= 3
+        assert any("Дата исходных остатков в архиве не указана" in gap for gap in fc_all["data_gaps"])
         assert any(s["type"] == "obligation" and s["id"] == "OBL-001" for s in fc_all["sources"])
         # Rent 700.00 on 2026-11-19 -> estimated recurring on 2026-12-19 (within 2026-12-20) + OBL-001 1500.00
         assert fc_all["expected_outflows"] == "2200.00"

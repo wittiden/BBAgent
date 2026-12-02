@@ -5,6 +5,7 @@ description = "Authenticated BBAgent bank API and ISO 20022 simulator"
 requires-python = ">=3.12"
 dependencies = [
   "aiokafka>=0.12,<1",
+  "cryptography>=50.0.2,<52",
   "fastapi>=0.115,<1",
   "grpcio>=1.86,<2",
   "lxml>=6,<7",

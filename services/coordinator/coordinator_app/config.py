@@ -26,11 +26,11 @@ class Settings(BaseSettings):
     agent_max_retries: int = Field(default=2, ge=0, le=5)
     agent_retry_backoff_seconds: float = Field(default=1.0, ge=0.0, le=30.0)
 
-    max_steps_per_run: int = Field(default=8, ge=1, le=20)
-    max_run_prompt_chars: int = Field(default=48000, ge=1000, le=500000)
+    max_steps_per_run: int = Field(default=12, ge=1, le=20)
+    max_run_prompt_chars: int = Field(default=256000, ge=1000, le=2000000)
     run_deadline_seconds: int = Field(default=120, ge=10, le=600)
     command_timeout_seconds: int = Field(default=25, ge=2, le=120)
-    max_run_model_units: int = Field(default=245000, ge=35000, le=3500000)
+    max_run_model_units: int = Field(default=512000, ge=35000, le=3500000)
 
     @field_validator("db_url")
     @classmethod

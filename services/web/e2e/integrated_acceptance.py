@@ -157,8 +157,14 @@ def check_transaction_search(session: AcceptanceSession) -> None:
 
     analytics = session.chat("Кому я больше всего платил за 3 месяца и какова их доля в расходах?")
     require(analytics["status"] == "complete", "expected the analytics answer", analytics)
-    require("%" in analytics.get("answer", "") or "доля" in analytics.get("answer", "").lower(),
-            "expected code-calculated shares", analytics)
+    answer = analytics.get("answer", "")
+    require("19416.30 BYN" in answer and "10950.80 BYN (56.40%)" in answer,
+            "expected the fixture expense total and the leading payee's share", analytics)
+    filters = [(step.get("arguments") or {}).get("filters", {}) for step in analytics.get("trace", [])
+               if step.get("operation") == "bank_read:get_transactions"]
+    require(any(item.get("date_from") == "2026-08-24" and item.get("date_to") == "2026-11-24"
+                and item.get("direction") == "debit" for item in filters),
+            "expected the requested three-month debit period from the bank clock", analytics)
     require(not analytics.get("payment"), "analytics must not create a draft", analytics)
     report("S3-analytics", analytics)
 

@@ -108,6 +108,27 @@ class PublicationGateTest {
         assertThat(draftAnswer.getNextStep()).contains("карточке");
     }
 
+    @Test
+    void preservesSafeNonRuleAnswerAndRejectsCredentialRequests() {
+        PublicationGate gate = new PublicationGate(mapper, null, PublicationGate.Mode.SELECTIVE);
+        StepRequest nonRule = StepRequest.builder().stepId("nonrule-s1")
+                .message("Поясни статус")
+                .allowedActions(List.of("answer"))
+                .observations(List.of())
+                .build();
+        StepResponse validAnswer = StepResponse.builder().stepId("nonrule-s1").action(ActionType.ANSWER)
+                .arguments(AnswerArguments.builder().text("Уточните получателя или номер документа.").sources(List.of()).build())
+                .evidence(List.of()).build();
+        AnswerArguments preserved = (AnswerArguments) gate.check(nonRule, validAnswer, EXECUTOR_PROMPT).getArguments();
+        assertThat(preserved.getText()).isEqualTo("Уточните получателя или номер документа.");
+
+        StepResponse unsafeAnswer = StepResponse.builder().stepId("nonrule-s1").action(ActionType.ANSWER)
+                .arguments(AnswerArguments.builder().text("Введите ваш пароль или SMS код.").sources(List.of()).build())
+                .evidence(List.of()).build();
+        AnswerArguments blocked = (AnswerArguments) gate.check(nonRule, unsafeAnswer, EXECUTOR_PROMPT).getArguments();
+        assertThat(blocked.getText()).isEqualTo("Подтверждённого источника для ответа нет. Уточните банковский запрос.");
+    }
+
     private String answer(PublicationGate gate, String text) {
         StepResponse candidate = StepResponse.builder().stepId(request.getStepId()).action(ActionType.ANSWER)
                 .arguments(AnswerArguments.builder().text(text).sources(List.of(RULE)).build()).evidence(List.of("rules1"))

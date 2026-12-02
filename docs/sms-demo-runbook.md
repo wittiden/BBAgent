@@ -1,8 +1,8 @@
 # Real-SMS demo runbook
 
-This flow sends a real SMS to the demo signer and requires the code from that SMS
-to confirm a payment. It is intended for a live demo, not for production OTP
-security (the simulator still uses a fixed `BANK_OTP_CODE`).
+This flow sends a real SMS to the demo signer. With `BANK_SMS_REQUIRED=true`,
+the bank generates a six-digit OTP for each challenge. A new challenge revokes
+the previous one for the same signer and document.
 
 ## Demo account
 
@@ -10,13 +10,11 @@ The `accountant` seed account is the signer used by the acceptance harness:
 
 - username: `accountant`
 - password: `bbagent-demo-123` (or `KC_BOOTSTRAP_USER_PASSWORD` from `.env`)
-- phone: `+375295576128`
+- phone: `KC_BOOTSTRAP_ACCOUNTANT_PHONE` from `.env`
 - bank client: `2000000020`
 - sign limit: `5000.00 BYN`
 
-The phone is defined in
-`services/profile-service/backend/app/infrastructure/keycloak/bootstrap.py`
-and is applied when the Keycloak bootstrap runs.
+Keycloak bootstrap applies the configured phone to the demo signer.
 
 ## 1. Configure the provider
 
@@ -34,11 +32,15 @@ SMSGATE_PASSWORD=<password from the SMSGate app>
 SMSGATE_URL=https://api.sms-gate.app/3rdparty/v1/messages
 BANK_SMS_REQUIRED=true
 BANK_OTP_CODE=1234
+KC_BOOTSTRAP_ACCOUNTANT_PHONE=<demo signer's number in E.164 format>
 BBAGENT_OTP_SMS_TIMEOUT=20
 ```
 
 The SMSGate app must be running, connected to the cloud, and the SIM card must
-be able to send SMS.
+be able to send SMS. If device-paired encryption is enabled, set
+`SMSGATE_DEVICE_ID`, `SMSGATE_DEVICE_PUBLIC_KEY` and `SMSGATE_DEVICE_KEY_VERSION`
+using the device listing. Verify the key fingerprint displayed on the phone
+before use or after rotation. Follow the [SMSGate encryption guide](https://docs.sms-gate.app/privacy/encryption/).
 
 ### Generic webhook
 
@@ -49,10 +51,11 @@ BANK_SMS_WEBHOOK_URL=https://your-provider.example/send
 BANK_SMS_WEBHOOK_TOKEN=<bearer token>
 BANK_SMS_REQUIRED=true
 BANK_OTP_CODE=1234
+KC_BOOTSTRAP_ACCOUNTANT_PHONE=<demo signer's number in E.164 format>
 BBAGENT_OTP_SMS_TIMEOUT=20
 ```
 
-The webhook receives `{"to": "+375295576128", "message": "BBAgent: ..."}`.
+The webhook receives the recipient in `to` and the OTP text in `message`.
 Use an HTTPS URL.
 
 ## 2. Start the stack with the real-SMS overlay
@@ -87,7 +90,7 @@ Send a test SMS from inside the bank container:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.sms-demo.yml --env-file .env `
-  exec bank python scripts/send_test_sms.py +375295576128 --code 1234
+  exec bank python scripts/send_test_sms.py <test-recipient> --code 1234
 ```
 
 Expected output:
@@ -96,6 +99,10 @@ Expected output:
 gateway=SmsGateGateway
 SMS request accepted by the provider
 ```
+
+SMSGate also returns a message ID. Use the provider's status endpoint to verify
+delivery. The test script sends a sample message without creating a payment
+challenge.
 
 If it prints `gateway=LoggingSmsGateway`, the provider variables are missing;
 the bank should not start in that case when `BANK_SMS_REQUIRED=true`.
@@ -106,10 +113,10 @@ the bank should not start in that case when `BANK_SMS_REQUIRED=true`.
 2. Create or open a payment draft (the standard demo amount is
    `1 500 BYN`, which is within the accountant's `5 000 BYN` limit).
 3. Click **Получить SMS-код**.
-4. Read the code from the SMS on `+375295576128` and enter it.
+4. Enter the newest code delivered to the configured demo signer.
 5. Confirm the payment.
 
-The UI should show the masked phone (`***6128`) and must not show the demo code.
+The UI shows only the masked phone in real-SMS mode.
 
 ## Troubleshooting
 
@@ -117,8 +124,8 @@ The UI should show the masked phone (`***6128`) and must not show the demo code.
   `BANK_SMS_WEBHOOK_URL` nor `SMSGATE_USERNAME`/`SMSGATE_PASSWORD` is set.
 - **`502 Не удалось запросить SMS`**: check bank logs and the provider; the
   bank's SMS timeout is `BANK_SMS_TIMEOUT_SECONDS` (15 seconds by default).
-- **SMS arrived but the code is rejected**: the code must equal `BANK_OTP_CODE`
-  for this simulator; the default is `1234`. The code is not random per
-  request yet.
+- **SMS arrived but the code is rejected**: use the code from the most recent
+  payment challenge before it expires. Editing payment details or requesting a
+  new code revokes the previous challenge.
 - **No SMS and no error**: check that the bank container logs
   `SMS provider configured: SMSGate` and that the SMSGate phone is online.

@@ -10,7 +10,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID, uuid4
@@ -1366,7 +1366,9 @@ async def confirm(
 
 
 class Change(Version):
-    purpose: str = Field(min_length=1, max_length=200)
+    purpose: str | None = Field(default=None, min_length=1, max_length=200)
+    recipient: str | None = Field(default=None, min_length=1, max_length=200)
+    amount: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 @app.post("/payments/{payment_id}/cancel")
@@ -1392,20 +1394,51 @@ async def _edit_payment(payment_id: str, body: Change, request: Request, idempot
     actor = verify(request)
     row, data, payment = find_payment(actor["id"], payment_id)
     eligible(data, payment, body.version)
-    cleaned_purpose = body.purpose.strip()
-    if not cleaned_purpose:
-        raise HTTPException(422, "Укажите назначение платежа.")
+    if body.purpose is None and body.recipient is None and body.amount is None:
+        raise HTTPException(422, "Укажите реквизиты для изменения.")
+    changes: dict[str, Any] = {}
+    local_updates: dict[str, Any] = {}
+    if body.purpose is not None:
+        cleaned_purpose = body.purpose.strip()
+        if not cleaned_purpose:
+            raise HTTPException(422, "Укажите назначение платежа.")
+        if cleaned_purpose != payment.get("purpose"):
+            changes["purpose"] = cleaned_purpose
+            local_updates["purpose"] = cleaned_purpose
+    if body.recipient is not None:
+        cleaned_recipient = body.recipient.strip()
+        if not cleaned_recipient:
+            raise HTTPException(422, "Укажите получателя.")
+        if cleaned_recipient != payment.get("recipient"):
+            changes["counterparty_id"] = cleaned_recipient
+            local_updates["recipient"] = cleaned_recipient
+    if body.amount is not None:
+        raw_amount = body.amount.strip().replace(" ", "").replace("\u00a0", "").replace(",", ".")
+        try:
+            parsed_amount = Decimal(raw_amount)
+        except InvalidOperation as exc:
+            raise HTTPException(422, "Укажите корректную сумму платежа.") from exc
+        if not parsed_amount.is_finite() or parsed_amount <= 0:
+            raise HTTPException(422, "Сумма платежа должна быть больше нуля.")
+        formatted_amount = f"{parsed_amount:.2f}"
+        if formatted_amount != payment.get("amount"):
+            changes["amount"] = formatted_amount
+            fee = Decimal(str(payment.get("fee", "0.00")))
+            local_updates["amount"] = formatted_amount
+            local_updates["total"] = f"{parsed_amount + fee:.2f}"
+    if not changes:
+        return {"ok": True}
     STORE.delete_challenges(payment_id)
     if BROKERS:
         emit("EditDraft", row, {
             "command_id": idempotency_key or str(uuid4()),
             "payment_id": payment_id,
             "draft_version": body.version,
-            "changes": {"purpose": cleaned_purpose},
+            "changes": changes,
         })
         replace(row, data | {"status": "submitting", "answer": "Обновляем реквизиты…"})
     else:
-        replace(row, data | {"payment": payment | {"purpose": cleaned_purpose, "version": body.version + 1}})
+        replace(row, data | {"payment": payment | local_updates | {"version": body.version + 1}})
     return {"ok": True}
 
 

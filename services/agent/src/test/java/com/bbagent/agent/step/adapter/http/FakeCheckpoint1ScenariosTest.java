@@ -584,8 +584,28 @@ class FakeCheckpoint1ScenariosTest {
                         "bank_read", "answer")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.action").value("bank_read"))
+                .andExpect(jsonPath("$.arguments.operation").value("list_accounts"));
+
+        mvc.perform(step("""
+                {
+                  "schema_version": 1,
+                  "run_id": "run_s3",
+                  "step_id": "s3_2",
+                  "trace_id": "tr_s3",
+                  "message": "Кому я больше всего платил за три месяца и какова их доля в расходах?",
+                  "history": [{"role": "assistant", "content": "Запросил счета", "step_id": "s3_1"}],
+                  "observations": [
+                    {"id": "obs_s3_date", "kind": "accounts", "accounts": [], "as_of": "2026-11-24", "command_id": "cmd-s3_1"}
+                  ],
+                  "allowed_actions": ["bank_read", "answer"]
+                }
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("bank_read"))
                 .andExpect(jsonPath("$.arguments.operation").value("get_transactions"))
-                .andExpect(jsonPath("$.arguments.filters.direction").value("debit"));
+                .andExpect(jsonPath("$.arguments.filters.direction").value("debit"))
+                .andExpect(jsonPath("$.arguments.filters.date_from").value("2026-08-24"))
+                .andExpect(jsonPath("$.arguments.filters.date_to").value("2026-11-24"));
 
         ObjectNode s3TxReq = mapper.readTree("""
                 {

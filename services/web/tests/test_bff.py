@@ -18,6 +18,7 @@ os.environ["BBAGENT_DB_URL"] = "memory://"
 os.environ.pop("BBAGENT_KAFKA", None)
 
 import backend.app as web_app
+import backend.documents as documents
 from backend.app import (
     BANK_TIMEOUT,
     OTP_SMS_TIMEOUT,
@@ -399,6 +400,104 @@ def test_document_recognition_requires_csrf_and_extracts_labeled_payment_fields(
         "recipient": "ООО Ромашка", "amount": "123.50", "currency": "BYN", "purpose": "Услуги",
     }
     assert client.get("/runs").json() == []
+
+
+def test_document_recognition_extracts_docx_tables_multiline_and_freeform():
+    import io
+    from zipfile import ZipFile
+
+    client = TestClient(app, client=("docx-table-test", 50000))
+    headers = {"X-CSRF-Token": client.get("/session").json()["csrf"]}
+
+    word_ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    document_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <w:document xmlns:w="{word_ns}">
+      <w:body>
+        <w:tbl>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Получатель</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>ООО «Бета и Гамма»</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Итого к оплате</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>1 500,00 бел. руб. (без НДС)</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Назначение платежа</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>Оплата за услуги</w:t><w:tab/><w:t>по договору 12</w:t></w:r></w:p></w:tc>
+          </w:tr>
+        </w:tbl>
+      </w:body>
+    </w:document>""".encode("utf-8")
+    buf = io.BytesIO()
+    with ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", document_xml)
+
+    docx_resp = client.post(
+        "/api/documents/recognize",
+        headers=headers,
+        files={"file": ("invoice.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert docx_resp.status_code == 200
+    assert docx_resp.json()["fields"] == {
+        "recipient": "ООО «Бета и Гамма»",
+        "amount": "1500.00",
+        "currency": "BYN",
+        "purpose": "Оплата за услуги по договору 12",
+    }
+
+    freeform = "Прошу оплатить ООО Ромашка 2 350,50 BYN за аренду офиса за декабрь".encode("utf-8")
+    free_resp = client.post(
+        "/api/documents/recognize",
+        headers=headers,
+        files={"file": ("note.txt", freeform, "text/plain")},
+    )
+    assert free_resp.status_code == 200
+    assert free_resp.json()["fields"] == {
+        "recipient": "ООО Ромашка",
+        "amount": "2350.50",
+        "currency": "BYN",
+        "purpose": "за аренду офиса за декабрь",
+    }
+
+
+def test_document_recognition_reads_columns_and_leaves_invalid_amount_blank():
+    payload = (
+        "Получатель:\nВалюта: BYN    Сумма: 125,999 BYN\n"
+        "Назначение:\nОплата по договору 12"
+    ).encode()
+
+    assert documents.recognize_document("invoice.txt", payload)["fields"] == {
+        "purpose": "Оплата по договору 12", "currency": "BYN",
+    }
+
+
+def test_pdf_recognition_combines_text_and_scanned_pages(monkeypatch):
+    def run(command, *args):
+        if command == "pdftotext":
+            return "Получатель: ООО Север\n\f\n\fСтраница 3\n\f"
+        if command == "pdfimages":
+            return "3 0 image 1200 480 rgb 3 8 jpeg no 12 0 300 300 402K 12%"
+        assert command == "pdftoppm"
+        assert args[1] == args[3]
+        Path(args[-1] + ".png").write_text(args[1], encoding="utf-8")
+        return ""
+
+    def ocr(path):
+        page = path.read_text(encoding="utf-8")
+        if page == "2":
+            raise documents.DocumentError("Текст не найден")
+        assert page == "3"
+        return "Сумма: 1250,00 BYN\nНазначение: Услуги"
+
+    monkeypatch.setattr(documents, "_run", run)
+    monkeypatch.setattr(documents, "_ocr", ocr)
+
+    result = documents.recognize_document("invoice.pdf", b"%PDF-1.7")
+    assert result["method"] == "ocr"
+    assert result["fields"] == {
+        "recipient": "ООО Север", "purpose": "Услуги", "amount": "1250.00", "currency": "BYN",
+    }
 
 
 def test_mx_recognition_validates_bank_examples_and_does_not_change_payment_status():

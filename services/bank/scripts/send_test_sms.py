@@ -30,12 +30,14 @@ def main() -> int:
 
     print(f"gateway={type(gateway).__name__}")
     try:
-        gateway.send(args.phone, args.code)
+        message_id = gateway.send(args.phone, args.code)
     except SmsDeliveryError as exc:
         print(f"delivery failed: {exc}", file=sys.stderr)
         return 1
 
     print("SMS request accepted by the provider")
+    if message_id:
+        print(f"message_id={message_id}")
     return 0
 
 

@@ -168,6 +168,7 @@ def issue_otp(
     document_id: int,
     signer_id: int,
     authorization: str = "Bearer user-token",
+    expected_code: str = "123456",
 ) -> None:
     response = client.post(
         f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/otp",
@@ -176,7 +177,7 @@ def issue_otp(
     )
     assert response.status_code == 201
     assert response.json()["expiresAt"]
-    assert client.app.state.sms_gateway.messages[-1][1] == "1234"
+    assert client.app.state.sms_gateway.messages[-1][1] == expected_code
 
 
 def test_otp_is_sent_to_the_profile_phone_and_requires_a_phone(client: TestClient) -> None:
@@ -351,6 +352,34 @@ def test_patch_rejects_negative_amount_duplicate_and_read_only_fields(client: Te
     assert duplicate.json()["code"] == "DUPLICATE_ATTRIBUTE"
     assert read_only.status_code == 400
     assert read_only.json()["code"] == "READ_ONLY_ATTRIBUTE"
+
+
+def test_new_live_otp_invalidates_previous_code(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    draws = iter((24, 708321))
+    monkeypatch.setattr("app.store.randbelow", lambda _upper: next(draws))
+    monkeypatch.setattr(client.app.state.bank_store, "otp_code", None)
+    assert client.post("/admin/reset", headers=admin_headers(), json={"scenario": "S4"}).status_code == 200
+    document_id = create_ready_draft(client)
+    issue_otp(client, document_id, 30700047, expected_code="000024")
+    issue_otp(client, document_id, 30700047, expected_code="708321")
+
+    sign_path = f"/api/v1/clients/{CLIENT_ID}/documents/{document_id}/sign"
+    body = {"signerId": 30700047, "signType": "OTP_SMS"}
+    old = client.post(
+        sign_path,
+        headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000033"}),
+        json=body | {"signature": "000024"},
+    )
+    fresh = client.post(
+        sign_path,
+        headers=headers(**{"X-Idempotency-Key": "00000000-0000-4000-8000-000000000034"}),
+        json=body | {"signature": "708321"},
+    )
+
+    assert old.status_code == 422
+    assert old.json()["code"] == "INVALID_OTP"
+    assert fresh.status_code == 200
+    assert fresh.json()["status"]["id"] == 17020
 
 
 def test_create_patch_and_sign_do_not_debit_until_actual_execution(client: TestClient) -> None:

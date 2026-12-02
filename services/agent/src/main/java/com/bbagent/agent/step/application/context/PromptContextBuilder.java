@@ -30,10 +30,14 @@ public final class PromptContextBuilder {
     );
     private static final Set<String> MODEL_FIELDS = Set.of(
             "id", "kind", "source", "accounts", "account_id", "name", "display_name", "label",
-            "candidates", "candidate_id", "counterparty_id", "balance", "available", "currency",
-            "transactions", "transaction_id", "document", "document_id", "payment_id", "amount",
+            "preferred_for_debit", "candidates", "candidate_id", "counterparty_id", "counterparty_name",
+            "recipient", "balance", "available", "currency",
+            "transactions", "transaction_id", "document", "document_id", "document_date", "payment_id", "amount",
+            "purpose", "execution_date", "source_document_id", "min_balance",
             "date", "date_from", "date_to", "direction", "cursor", "next_cursor", "forecast", "forecast_id",
-            "forecast_amount", "projected_balance", "shortfall", "status", "target_date", "horizon_days",
+            "forecast_amount", "projected_balance", "shortfall", "incoming", "outgoing", "expected",
+            "assumptions", "data_gaps", "status", "display_status", "stage", "reason", "next_step",
+            "target_date", "horizon_days",
             "rejection", "rule_id", "rule_version", "severity", "rules", "version", "title", "excerpt",
             "available_amount", "requested_amount", "deficit_amount", "bank_operation", "missing_fields",
             "remaining_balance", "projected_available", "draft", "draft_id", "draft_version",
@@ -93,8 +97,8 @@ public final class PromptContextBuilder {
         List<String> allowedActions = copyNonNullStrings(request.getAllowedActions());
         List<HistoryItem> history = request.getHistory() == null ? List.of() : request.getHistory();
         List<Observation> observations = request.getObservations() == null ? List.of() : request.getObservations();
-        List<Observation> contextObservations = tokenizePii && observations.size() > 5
-                ? observations.subList(observations.size() - 5, observations.size()) : observations;
+        List<Observation> contextObservations = tokenizePii && observations.size() > 15
+                ? observations.subList(observations.size() - 15, observations.size()) : observations;
         List<String> observationIds = extractObservationIds(contextObservations);
         ArrayNode observationData = scrubItemsToArray(contextObservations);
         if (tokenizePii) {
@@ -108,8 +112,22 @@ public final class PromptContextBuilder {
         String sanitizedMessage = escapePlainTextBreakouts(maybeTokenizedMessage);
         ArrayNode historyData = tokenizePii ? JsonNodeFactory.instance.arrayNode() : scrubItemsToArray(history);
         if (tokenizePii) {
-            history.reversed().stream().filter(item -> item != null && item.getAction() != null)
-                    .limit(3).toList().reversed().forEach(item -> historyData.addObject().put("action", item.getAction()));
+            history.reversed().stream().filter(Objects::nonNull)
+                    .limit(10).toList().reversed().forEach(item -> {
+                        ObjectNode entry = historyData.addObject();
+                        if (item.getRole() != null) {
+                            entry.put("role", item.getRole());
+                        }
+                        if (item.getAction() != null) {
+                            entry.put("action", item.getAction());
+                        }
+                        if (item.getContent() != null && !item.getContent().isBlank()) {
+                            String scrubbed = secretScrubber.scrubText(item.getContent());
+                            String tokenized = piiTokenizer.tokenizeText(scrubbed, tokenMap)
+                                    .replaceAll("<(?:PASSPORT|PERSONAL_ID|ADDRESS)_\\d+>", "[EXCLUDED]");
+                            entry.put("content", tokenized.length() > 600 ? tokenized.substring(0, 600) : tokenized);
+                        }
+                    });
         }
         String historyJson = serializeJsonSafely(historyData);
         String observationsJson = serializeJsonSafely(tokenizePii
@@ -165,11 +183,11 @@ public final class PromptContextBuilder {
         }
         if (value.isArray()) {
             ArrayNode cleaned = JsonNodeFactory.instance.arrayNode();
-            value.valueStream().limit(10).forEach(item -> cleaned.add(minimize(item)));
+            value.valueStream().limit(25).forEach(item -> cleaned.add(minimize(item)));
             return cleaned;
         }
-        if (value.isString() && value.asText().length() > 900) {
-            return JsonNodeFactory.instance.stringNode(value.asText().substring(0, 900));
+        if (value.isString() && value.asText().length() > 2000) {
+            return JsonNodeFactory.instance.stringNode(value.asText().substring(0, 2000));
         }
         return value;
     }

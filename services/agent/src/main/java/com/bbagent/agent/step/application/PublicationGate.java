@@ -80,22 +80,30 @@ public final class PublicationGate {
 
     StepResponse check(StepRequest request, StepResponse candidate, LlmPrompt executorPrompt) {
         if (candidate.getArguments() instanceof ClarifyArguments clarify) {
-            if (safe(clarify.getQuestion(), 300) && !CREDENTIAL_REQUEST.matcher(clarify.getQuestion()).find()) {
+            if (safe(clarify.getQuestion(), 800) && !CREDENTIAL_REQUEST.matcher(clarify.getQuestion()).find()) {
                 return StepResponse.builder().stepId(request.getStepId()).action(ActionType.CLARIFY)
                         .arguments(ClarifyArguments.builder().question(clarify.getQuestion())
-                                .candidateIds(clarify.getCandidateIds()).build())
+                                .candidateIds(clarify.getCandidateIds())
+                                .options(clarify.getOptions()).build())
                         .evidence(candidate.getEvidence()).build();
             }
             return StepResponse.builder().stepId(request.getStepId()).action(ActionType.CLARIFY)
                     .arguments(ClarifyArguments.builder().question("Уточните параметры банковской операции.")
-                            .candidateIds(clarify.getCandidateIds()).build())
+                            .candidateIds(clarify.getCandidateIds())
+                            .options(clarify.getOptions()).build())
                     .evidence(candidate.getEvidence()).build();
         }
         if (!(candidate.getArguments() instanceof AnswerArguments answer)) {
             return candidate;
         }
         List<RuleFact> facts = ruleFacts(request);
-        if (facts.isEmpty() || !safe(answer.getText(), 1000)) {
+        if (facts.isEmpty()) {
+            if (!safe(answer.getText(), 4000) || CREDENTIAL_REQUEST.matcher(answer.getText()).find()) {
+                return fallback(request);
+            }
+            return candidate;
+        }
+        if (!safe(answer.getText(), 1000)) {
             return fallback(request);
         }
         String claim = answer.getText().strip();
@@ -154,6 +162,12 @@ public final class PublicationGate {
             }
             if (!balances.isEmpty()) {
                 return answer(request, "Доступно по данным банка: " + String.join(", ", balances) + ".", List.of(last.getId()));
+            }
+            if (!last.candidatesOrEmpty().isEmpty()) {
+                if (last.candidatesOrEmpty().size() == 1) {
+                    String name = String.valueOf(last.candidatesOrEmpty().getFirst().getName());
+                    return answer(request, "Найден получатель «" + name + "». Укажите недостающие параметры платежа (сумму, валюту и назначение).", List.of(last.getId()));
+                }
             }
         }
         return answer(request, "Подтверждённого источника для ответа нет. Уточните банковский запрос.", List.of());

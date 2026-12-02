@@ -30,6 +30,20 @@ def test_unclassified_language_can_start_a_bounded_bank_read():
     assert not permits(scope, "bank_read", {"operation": "get_balance", "filters": {}}, [])
 
 
+def test_dated_spend_analytics_can_read_bank_clock_and_transactions():
+    message = "Кому я больше всего платил за три месяца и какова их доля в расходах?"
+    scope = current_scenario(message, [{"role": "user", "content": message}], [])
+
+    assert scope == "analytics"
+    assert permits(scope, "bank_read", {"operation": "list_accounts", "filters": {}}, [])
+    assert permits(scope, "bank_read", {
+        "operation": "get_transactions",
+        "filters": {"direction": "debit", "date_from": "2026-08-24", "date_to": "2026-11-24"},
+    }, [])
+    assert not permits(scope, "bank_read", {"operation": "find_counterparty", "filters": {}}, [])
+    assert not permits(scope, "draft", {}, [])
+
+
 def test_off_topic_and_secret_requests_are_blocked_without_steps(session_factory, settings):
     messages = (
         "Как приготовить борщ?",

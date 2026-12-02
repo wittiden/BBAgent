@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     kafka_group_id: str = "knowledge-service-v1"
     openrouter_api_key: SecretStr = SecretStr("")
     search_mode: Literal["lexical", "semantic", "hybrid"] = "lexical"
-    embedding_min_similarity: float = Field(default=0.78, ge=0.0, le=1.0)
+    embedding_min_similarity: float = Field(default=0.80, ge=0.0, le=1.0)
 
     def sqlalchemy_url(self) -> str:
         url = self.database_url

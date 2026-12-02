@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from hmac import compare_digest
 from pathlib import Path
+from secrets import randbelow
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -338,7 +339,10 @@ class BankStore:
         self.schema_name = schema_name
         self.drop_schema_on_close = drop_schema_on_close
         self.seed_path = Path(seed_path or os.getenv("BANK_SEED_PATH", str(DEFAULT_SEED_PATH)))
-        self.otp_code = otp_code or os.getenv("BANK_OTP_CODE", "1234")
+        live_sms = os.getenv("BANK_SMS_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+        self.otp_code = otp_code if otp_code is not None else (
+            None if live_sms else os.getenv("BANK_OTP_CODE", "1234")
+        )
         self.otp_ttl_seconds = max(1, int(os.getenv("BANK_OTP_TTL_SECONDS", "300")))
         self.mx = MxEngine()
         self._seed = json.loads(self.seed_path.read_text(encoding="utf-8"))
@@ -686,6 +690,20 @@ class BankStore:
 
     def preferred_debit_accounts(self, client_id: int) -> frozenset[str]:
         return frozenset(self._seed.get("preferred_debit_accounts", {}).get(str(client_id), []))
+
+    def forecast_source_gaps(self, client_id: int, account_ids: list[str]) -> list[str]:
+        rows = [
+            account for account in self._seed["accounts"]
+            if account["client_id"] == client_id and account["account_number"] in account_ids
+        ]
+        gaps = []
+        if "archive_balance_as_of" in self._seed and self._seed["archive_balance_as_of"] is None:
+            gaps.append("Дата исходных остатков в архиве не указана. Дата расчёта задана часами симулятора.")
+        if any(account.get("simulated_balance") for account in rows):
+            gaps.append("По части счетов нет исходного остатка. В расчёте для них используется баланс симулятора.")
+        if any(account.get("assumed_currency") for account in rows):
+            gaps.append("По части счетов нет исходной валюты. BYN используется как допущение симулятора.")
+        return gaps
 
     def client_counterparties(
         self, client_id: int, *, name: str | None = None, unp: str | None = None
@@ -1096,6 +1114,7 @@ class BankStore:
                 (now.isoformat(), client_id, document_id, signer_id),
             )
             challenge_id = str(uuid4())
+            code = self.otp_code if self.otp_code is not None else f"{randbelow(1_000_000):06d}"
             db.execute(
                 """INSERT INTO otp_challenges
                 (challenge_id,client_id,document_id,signer_id,document_version,
@@ -1107,7 +1126,7 @@ class BankStore:
                     document_id,
                     signer_id,
                     int(row["version"]),
-                    hashlib.sha256(self.otp_code.encode()).hexdigest(),
+                    hashlib.sha256(code.encode()).hexdigest(),
                     now.isoformat(),
                     expires_at.isoformat(),
                 ),
@@ -1126,7 +1145,7 @@ class BankStore:
                     "profileUserId": actor_user_id,
                 },
             )
-        return {"challengeId": challenge_id, "expiresAt": expires_at.isoformat()}, self.otp_code
+        return {"challengeId": challenge_id, "expiresAt": expires_at.isoformat()}, code
 
     def revoke_otp(self, challenge_id: str) -> None:
         with self._transaction() as db:
@@ -1151,13 +1170,13 @@ class BankStore:
             _json({"client_id": client_id, "document_id": document_id, "body": body}).encode()
         ).hexdigest()
         with self._transaction() as db:
+            row = db.execute(
+                "SELECT * FROM documents WHERE id=%s AND client_id=%s FOR UPDATE",
+                (document_id, client_id),
+            ).fetchone()
             cached = self._idempotent_result(db, idempotency_key, "documents.sign", request_hash)
             if cached:
                 return cached[0], cached[1], True
-            row = db.execute(
-                "SELECT * FROM documents WHERE id=%s AND client_id=%s",
-                (document_id, client_id),
-            ).fetchone()
             if row is None:
                 raise BankError(404, "DOCUMENT_NOT_FOUND", f"Документ id={document_id} не найден")
             current_status = json.loads(row["status"])
@@ -1727,7 +1746,9 @@ class BankStore:
 
     def _validate_signature(self, body: dict[str, Any]) -> None:
         if body["signType"] == "OTP_SMS":
-            if body["signature"] != self.otp_code:
+            if not re.fullmatch(r"[0-9]{6}", body["signature"]) or (
+                self.otp_code is not None and body["signature"] != self.otp_code
+            ):
                 raise BankError(422, "INVALID_OTP", "Неверный или истекший одноразовый код")
         elif body["signType"] == "GOS_ECP":
             import base64

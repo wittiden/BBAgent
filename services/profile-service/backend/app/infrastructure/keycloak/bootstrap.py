@@ -72,7 +72,7 @@ SEED_USERS: tuple[SeedUserSpec, ...] = (
             RolesEnum.STANDARD.value,
         ),
         attributes={
-            "phone": ["+375295576128"],
+            "phone": ["+375291112233"],
             "bank_client_id": ["2000000020"],
             "bank_user_id": ["30700047"],
             "position_id": ["1100000025"],
@@ -289,6 +289,9 @@ async def _ensure_seed_users(
     default_password: str,
 ) -> None:
     for spec in SEED_USERS:
+        attributes = dict(spec.attributes)
+        if spec.username == "accountant" and keycloak_config.KC_BOOTSTRAP_ACCOUNTANT_PHONE:
+            attributes["phone"] = [keycloak_config.KC_BOOTSTRAP_ACCOUNTANT_PHONE]
         existing = await admin.a_get_users({"username": spec.username, "exact": "true"})
         matched = [u for u in existing if u.get("username") == spec.username]
 
@@ -300,7 +303,7 @@ async def _ensure_seed_users(
                 "lastName": spec.last_name,
                 "enabled": True,
                 "emailVerified": True,
-                "attributes": dict(spec.attributes),
+                "attributes": attributes,
                 "credentials": [
                     {
                         "type": "password",
@@ -315,8 +318,7 @@ async def _ensure_seed_users(
             user = matched[0]
             user_id = str(user["id"])
             merged_attributes = dict(user.get("attributes") or {})
-            for key, value in spec.attributes.items():
-                merged_attributes[key] = value
+            merged_attributes.update(attributes)
             await admin.a_update_user(
                 user_id,
                 {

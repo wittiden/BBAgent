@@ -76,7 +76,7 @@ class LiveLlmConfigurationTest {
             LiveLlmProperties properties = context.getBean(LiveLlmProperties.class);
             assertThat(properties.getProvider()).isEqualTo("openrouter");
             assertThat(properties.getBaseUrl()).isEqualTo("https://openrouter.ai/api/v1");
-            assertThat(properties.getModel()).isEqualTo("qwen/qwen3.5-9b");
+            assertThat(properties.getModel()).isEqualTo("deepseek/deepseek-v4.1-flash-1017");
             assertThat(properties.getApiKey()).isEmpty();
             assertThat(properties.getTimeoutMs()).isEqualTo(24_000L);
             assertThat(properties.getAllowedHosts()).containsExactly("openrouter.ai:443");

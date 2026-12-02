@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import os
 import re
 import shutil
@@ -17,16 +18,19 @@ from .mx_documents import InvalidMxDocument, recognize_mx
 
 MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
 MAX_TEXT = 12_000
+PDF_PAGE_LIMIT = 3
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 LABELS = {
-    "recipient": r"получатель(?: средств)?|бенефициар|поставщик|исполнитель|beneficiary|supplier|payee",
-    "purpose": r"назначение(?: платежа)?|payment purpose|описание",
-    "currency": r"валюта(?: платежа)?|currency",
-    "amount": r"сумма(?: платежа)?|итого|total",
-    "total_due": r"всего к оплате|итого к оплате|сумма к оплате|total due|amount due",
+    "recipient": r"(?:наименование\s+)?получател[яь](?:\s+средств)?|бенефициар|поставщик|исполнитель|контрагент|продавец|подрядчик|beneficiary|supplier|payee",
+    "purpose": r"назначение(?:\s+платежа)?|основание(?:\s+платежа)?|payment\s+purpose|описание(?:\s+платежа)?|содержание\s+операции",
+    "currency": r"(?:код\s+)?валют[аы](?:\s+платежа)?|currency",
+    "amount": r"сумма(?:\s+платежа|\s+к\s+перечислению|\s+с\s+ндс)?|итого|к\s+оплате|total",
+    "total_due": r"всего\s+к\s+оплате|итого\s+к\s+оплате|сумма\s+к\s+оплате|total\s+due|amount\s+due",
 }
-AMOUNT = r"[0-9]+(?:[ .  ][0-9]{3})*(?:[.,][0-9]{1,2})?"
+ALL_LABELS = "|".join(LABELS.values())
+AMOUNT = r"(?:[0-9]{1,3}(?:[ .  ][0-9]{3})+|[0-9]+)(?:[.,][0-9]{1,2})?(?![0-9.,]|[   ]+[0-9])"
 CURRENCY = r"BYN|USD|EUR|RUB|бел(?:орусских)?\.?\s*руб\.?|рос(?:сийских)?\.?\s*руб\.?"
+logger = logging.getLogger(__name__)
 
 
 class DocumentError(ValueError):
@@ -43,13 +47,45 @@ def _run(*command: str) -> str:
         return output.read(MAX_TEXT * 4).decode("utf-8", errors="replace")
 
 
+def _docx_paragraph(paragraph: ElementTree.Element) -> str:
+    parts: list[str] = []
+    for node in paragraph.iter():
+        if node.tag == WORD_NS + "t" and node.text:
+            parts.append(node.text)
+        elif node.tag == WORD_NS + "tab":
+            parts.append("\t")
+        elif node.tag in (WORD_NS + "br", WORD_NS + "cr"):
+            parts.append("\n")
+    return "".join(parts)
+
+
+def _docx_blocks(container: ElementTree.Element) -> list[str]:
+    lines: list[str] = []
+    for child in container:
+        if child.tag == WORD_NS + "p":
+            lines.append(_docx_paragraph(child))
+        elif child.tag == WORD_NS + "tbl":
+            for row in child.findall(WORD_NS + "tr"):
+                cells = []
+                for cell in row.findall(WORD_NS + "tc"):
+                    cell_text = " ".join(" ".join(_docx_blocks(cell)).split())
+                    if cell_text:
+                        cells.append(cell_text)
+                if cells:
+                    lines.append("\t".join(cells))
+    return lines
+
+
 def _docx(payload: bytes) -> str:
     with ZipFile(io.BytesIO(payload)) as archive:
         info = archive.getinfo("word/document.xml")
         if info.file_size > 2 * 1024 * 1024:
             raise DocumentError("Документ слишком сложный. Сохраните нужную страницу отдельно.")
         root = ElementTree.fromstring(archive.read(info))
-    return "\n".join("".join(n.text or "" for n in p.iter(WORD_NS + "t")) for p in root.iter(WORD_NS + "p"))
+    body = root.find(WORD_NS + "body")
+    if body is not None:
+        return "\n".join(_docx_blocks(body))
+    return "\n".join(_docx_paragraph(p) for p in root.iter(WORD_NS + "p"))
 
 
 def _image_size(data: bytes, suffix: str) -> tuple[int, int]:
@@ -63,7 +99,7 @@ def _image_size(data: bytes, suffix: str) -> tuple[int, int]:
                 offset += 1
                 continue
             length = int.from_bytes(data[offset + 2:offset + 4], "big")
-            if marker in {192, 193, 194} and length >= 8:
+            if marker in {192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207} and length >= 8:
                 return int.from_bytes(data[offset + 7:offset + 9], "big"), int.from_bytes(data[offset + 5:offset + 7], "big")
             if marker in (217, 218) or length < 2:
                 break
@@ -102,11 +138,47 @@ def _ocr(path: Path) -> str:
             )
             response.raise_for_status()
             text = response.json()["choices"][0]["message"]["content"]
-    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Document OCR provider returned HTTP %s", exc.response.status_code)
+        raise DocumentError("Распознавание изображений временно недоступно.") from None
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Document OCR request failed type=%s", type(exc).__name__)
         raise DocumentError("Распознавание изображений временно недоступно.") from None
     if not isinstance(text, str) or not text.strip():
         raise DocumentError("На изображении не удалось распознать текст.")
     return text[:MAX_TEXT]
+
+
+def _pdf(path: Path) -> tuple[str, str]:
+    text = _run("pdftotext", "-f", "1", "-l", str(PDF_PAGE_LIMIT), "-layout", str(path), "-")
+    pages = text.removesuffix("\f").split("\f")
+    raster_pages: set[int] = set()
+    if len(_fields(text)) < 4:
+        images = _run("pdfimages", "-f", "1", "-l", str(PDF_PAGE_LIMIT), "-list", str(path))
+        for line in images.splitlines():
+            image = re.match(r"\s*(\d+)\s+\d+\s+image\s+(\d+)\s+(\d+)\b", line)
+            if image and int(image[2]) * int(image[3]) >= 250_000:
+                raster_pages.add(int(image[1]))
+    method = "text"
+    first_error = None
+    for number, page_text in enumerate(pages, start=1):
+        if number not in raster_pages and re.search(r"\w{3}", page_text):
+            continue
+        image_path = path.with_name("page.png")
+        try:
+            _run("pdftoppm", "-f", str(number), "-l", str(number), "-singlefile", "-scale-to", "1800",
+                 "-png", str(path), str(image_path.with_suffix("")))
+            transcription = _ocr(image_path)
+        except (DocumentError, FileNotFoundError, subprocess.SubprocessError) as exc:
+            if first_error is None:
+                first_error = exc
+            logger.warning("Could not OCR PDF page %s type=%s", number, type(exc).__name__)
+            continue
+        pages[number - 1] = "\n".join(part for part in (page_text.rstrip(), transcription) if part)
+        method = "ocr"
+    if first_error is not None and method == "text" and not any(re.search(r"\w{3}", page) for page in pages):
+        raise first_error
+    return "\n".join(page.strip() for page in pages if page.strip()), method
 
 
 def _extract(payload: bytes, suffix: str) -> tuple[str, str]:
@@ -125,12 +197,7 @@ def _extract(payload: bytes, suffix: str) -> tuple[str, str]:
         path.write_bytes(payload)
         if suffix != ".pdf":
             return _ocr(path), "ocr"
-        text = _run("pdftotext", "-f", "1", "-l", "3", "-layout", str(path), "-")
-        if re.search(r"\w{3}", text):
-            return text, "text"
-        page = Path(directory) / "page"
-        _run("pdftoppm", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "1800", "-png", str(path), str(page))
-        return _ocr(page.with_suffix(".png")), "ocr"
+        return _pdf(path)
 
 
 def _format_amount(value: str) -> str:
@@ -138,29 +205,86 @@ def _format_amount(value: str) -> str:
     return re.sub(r"\.(?=\d{3}(?:[.,]|$))", "", compact).replace(",", ".")
 
 
+def _normalize_currency(raw: str) -> str:
+    value = raw.strip()
+    if re.fullmatch(r"BYN|USD|EUR|RUB", value, re.IGNORECASE):
+        return value.upper()
+    lower = value.lower()
+    if lower.startswith("бел") or lower == "br":
+        return "BYN"
+    if lower.startswith("рос") or value == "₽":
+        return "RUB"
+    if value == "$":
+        return "USD"
+    if value == "€":
+        return "EUR"
+    return ""
+
+
 def _fields(text: str) -> dict[str, str]:
-    fields = {}
+    fields: dict[str, str] = {}
+    horizontal = r"[^\S\r\n\f\t]"
+    separator = rf"(?:{horizontal}*(?:[:=—–\t]{horizontal}*|-{horizontal}+)|{horizontal}{{2,}})"
+    columns = rf"(?:^|[\t\f]|{horizontal}{{2,}})"
+    value = rf"((?!(?:{ALL_LABELS})(?:{separator}|[\r\n\f]|$))\S[^\r\n\f\t]*?)"
+    end = rf"(?=\t|[\r\n\f]|{horizontal}{{2,}}(?:{ALL_LABELS})\b|$)"
     for key, names in LABELS.items():
-        match = re.search(rf"(?im)^\s*(?:{names})\s*[:=]\s*(\S[^\n]*?)(?=\s{2,}|\n|$)", text)
+        match = re.search(
+            rf"(?im){columns}{horizontal}*(?:{names}){separator}{value}{end}",
+            text,
+        )
+        if not match:
+            match = re.search(
+                rf"(?im)^{horizontal}*(?:{names}){horizontal}*[:=—–-]?{horizontal}*\r?\n"
+                rf"{horizontal}*{value}{end}",
+                text,
+            )
         if match:
             fields[key] = match[1].strip()
-    amount = re.fullmatch(
-        rf"\s*({AMOUNT})\s*({CURRENCY}|[A-ZА-ЯЁ]{{3}})?\s*",
-        fields.get("total_due") or fields.get("amount") or "",
+    labeled_amount = fields.pop("total_due", None) or fields.get("amount")
+    fields.pop("amount", None)
+    amount = re.match(
+        rf"\s*({AMOUNT})\s*({CURRENCY}|Br|₽|\$|€|[A-ZА-ЯЁ]{{3}})?",
+        labeled_amount or "",
         re.IGNORECASE,
     )
-    fields.pop("total_due", None)
-    fields.pop("amount", None)
-    currency = fields.pop("currency", "") or (amount[2] if amount else "") or ""
+    currency = fields.pop("currency", "") or (amount[2] if amount and amount[2] else "") or ""
     if amount:
         fields["amount"] = _format_amount(amount[1])
-    if re.fullmatch(r"BYN|USD|EUR|RUB", currency, re.IGNORECASE):
-        fields["currency"] = currency.upper()
-    elif currency.lower().startswith("бел"):
-        fields["currency"] = "BYN"
-    elif currency.lower().startswith("рос"):
-        fields["currency"] = "RUB"
-    return {key: value[:210] for key, value in fields.items()}
+    elif not labeled_amount:
+        inline_amount = re.search(
+            rf"(?<![0-9.,+\-−])({AMOUNT})\s*({CURRENCY}|Br|₽|\$|€)(?=\s|[,;.)]|$)",
+            text,
+            re.IGNORECASE,
+        )
+        if inline_amount:
+            fields["amount"] = _format_amount(inline_amount[1])
+            if not currency:
+                currency = inline_amount[2]
+    normalized_currency = _normalize_currency(currency)
+    if not normalized_currency:
+        standalone_currency = re.search(r"\b(BYN|USD|EUR|RUB)\b", text)
+        if standalone_currency:
+            normalized_currency = standalone_currency[1].upper()
+    if normalized_currency:
+        fields["currency"] = normalized_currency
+    if "recipient" not in fields:
+        org_match = re.search(
+            r"(?:ООО|ОАО|ЗАО|ЧУП|УП|РУП|СООО|ОДО|ИП)\s+"
+            r"(?:[«\"„][^»\"“\n]{2,80}[»\"“]|[А-ЯЁA-Z][А-ЯЁа-яёA-Za-z0-9\s\-.\"«»]{1,80}?)"
+            r"(?=\s+(?:УНП|ИНН|IBAN|р/с|сч[её]т|БИК|на\s+сумму|за\s+|по\s+|\d)|\s*[,;\n]|$)",
+            text,
+        )
+        if org_match:
+            fields["recipient"] = org_match[0].strip()
+    if "purpose" not in fields:
+        purpose_match = re.search(
+            r"(?i)(?:оплата\s+за|по\s+договору|по\s+сч[её]ту|за\s+(?:услуги|аренду|товар(?:ы)?|поставку|работы))\b[^\n]{2,160}",
+            text,
+        )
+        if purpose_match:
+            fields["purpose"] = purpose_match[0].strip(" .;,")
+    return {key: value[:210] for key, value in fields.items() if value}
 
 
 def recognize_document(filename: str, payload: bytes) -> dict:

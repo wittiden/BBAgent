@@ -1,5 +1,6 @@
 {
   "as_of": "2026-11-24",
+  "archive_balance_as_of": null,
   "clients": [
     {
       "id": 2000000020,
@@ -530,25 +531,32 @@
       "client_id": 2000000022,
       "account_number": "BY66BPSB30121962750139330012",
       "currency_code": "933",
-      "balance": "0.00"
+      "balance": "0.00",
+      "simulated_balance": true,
+      "assumed_currency": true
     },
     {
       "client_id": 2000000023,
       "account_number": "BY65BPSB30121926726139330221",
       "currency_code": "933",
-      "balance": "11040"
+      "balance": "11040",
+      "assumed_currency": true
     },
     {
       "client_id": 2000000030,
       "account_number": "BY12BPSB30121962750139330014",
       "currency_code": "933",
-      "balance": "0.00"
+      "balance": "0.00",
+      "simulated_balance": true,
+      "assumed_currency": true
     },
     {
       "client_id": 2000000030,
       "account_number": "BY97BPSB30121692710539330022",
       "currency_code": "933",
-      "balance": "0.00"
+      "balance": "0.00",
+      "simulated_balance": true,
+      "assumed_currency": true
     },
     {
       "client_id": 2000000030,
@@ -596,7 +604,8 @@
       "client_id": 2000000033,
       "account_number": "BY02BPSB30121962763239336521",
       "currency_code": "933",
-      "balance": "16750"
+      "balance": "16750",
+      "assumed_currency": true
     }
   ],
   "documents": [

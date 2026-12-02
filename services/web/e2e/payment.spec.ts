@@ -59,6 +59,10 @@ test('editing invalidates the challenge and cancellation stops the draft', async
   await payment.getByRole('button', { name: 'Сохранить' }).click();
   await expect(payment.getByText('Новая поставка')).toBeVisible();
   await payment.getByRole('button', { name: 'Отменить платёж' }).click();
+  await payment.getByRole('button', { name: 'Оставить' }).click();
+  await expect(payment.getByText('Ждёт подтверждения')).toBeVisible();
+  await payment.getByRole('button', { name: 'Отменить платёж' }).click();
+  await payment.getByRole('button', { name: 'Да, отменить' }).click();
   await expect(payment.getByText('Отменён', { exact: true })).toBeVisible();
 });
 
@@ -75,8 +79,10 @@ test('reconnects SSE and restores an update made in another tab', async ({ brows
     const tab = await other.newPage();
     await tab.goto('http://127.0.0.1:5173');
     await tab.getByRole('button', { name: 'Отменить платёж' }).click();
+    await tab.getByRole('button', { name: 'Да, отменить' }).click();
     await expect(tab.getByText('Отменён', { exact: true })).toBeVisible();
     await page.context().setOffline(false);
+    await page.bringToFront();
     await expect(payment.getByText('Отменён', { exact: true })).toBeVisible({ timeout: 10000 });
   } finally {
     await other.close();
@@ -157,8 +163,9 @@ test('renders structured RunUpdated clarify choices, sources, forecast, trace, a
   await page.getByText('MX-квитанции и сверка').click();
   await expect(page.getByText('pacs.002.001.10')).toBeVisible();
   await expect(page.getByText('Сверка BISS пройдена')).toBeVisible();
-  await page.getByText('Платёж #77 · 01.12.2026').click();
-  await page.getByRole('button', { name: 'Показать шаг' }).click();
+  await page.getByText('Источники (1)').click();
+  await expect(page.getByText('Платёж #77 · 01.12.2026')).toBeVisible();
+  await page.getByText('Трассировка').click();
   await expect(page.getByText('trace-mx-001')).toBeVisible();
 });
 

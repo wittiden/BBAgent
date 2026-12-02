@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
@@ -80,11 +80,28 @@ type DocumentReview =
   | { status: 'inserted'; name: string };
 type Challenge = { token: string; demo_code?: string; phone_masked?: string };
 
+class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function isAuthExpiredError(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return false;
+  if (e.status === 401) return true;
+  return e.status === 403 && /токен|сесси|авториз|oidc|token/iu.test(e.message);
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...init, credentials: 'same-origin' });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Не удалось выполнить запрос. Попробуйте ещё раз.');
+    const message = typeof data.detail === 'string' ? data.detail : 'Не удалось выполнить запрос. Попробуйте ещё раз.';
+    throw new ApiError(message, response.status, typeof data.code === 'string' ? data.code : undefined);
   }
   return response.json();
 }
@@ -147,7 +164,7 @@ const voiceStages = {
   decoding: 'Подготавливаем звук…', recognizing: 'Распознаём речь…',
 } as const;
 type VoiceStage = keyof typeof voiceStages;
-const pendingStatuses = ['working', 'submitting', 'waiting_confirmation', 'waiting_documents'];
+const pendingStatuses = ['working', 'submitting', 'waiting_documents', 'waiting_confirmation'];
 const mxLabels: Record<string, string> = {
   'pain.001.001.09': 'Платёжное поручение',
   'pacs.008.001.08': 'Межбанковский перевод',
@@ -221,7 +238,82 @@ function ProgressiveAnswer({ text, animate, onComplete }: { text: string; animat
     frame = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(frame);
   }, [text, animate]);
-  return <p className="answer-text" aria-live="polite" aria-busy={offset < text.length}>{text.slice(0, offset)}</p>;
+  return <p className="answer-text" aria-live={offset < text.length ? 'off' : 'polite'} aria-busy={offset < text.length}>{text.slice(0, offset)}</p>;
+}
+
+type ConfirmOptions = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+};
+
+function ConfirmModal({
+  title, message, confirmLabel, cancelLabel = 'Остаться', danger, onConfirm, onCancel,
+}: ConfirmOptions & { onCancel: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    cancelRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCancel();
+        return;
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      previous?.focus?.();
+    };
+  }, [onCancel]);
+
+  return <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onCancel(); }}>
+    <div ref={dialogRef} className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div className="modal-header">
+        <h2 id="confirm-modal-title">{title}</h2>
+        <button type="button" className="text-button modal-close" aria-label="Закрыть окно" onClick={onCancel}>✕</button>
+      </div>
+      <p>{message}</p>
+      <div className="modal-actions">
+        <button ref={cancelRef} type="button" className="plain" onClick={onCancel}>{cancelLabel}</button>
+        <button type="button" className={danger ? 'text-button danger-text' : ''} onClick={onConfirm}>{confirmLabel}</button>
+      </div>
+    </div>
+  </div>;
+}
+
+function SkeletonList() {
+  return <div className="skeleton-stack" aria-hidden="true">
+    <div className="skeleton-card">
+      <div className="skeleton-line short" />
+      <div className="skeleton-line" />
+      <div className="skeleton-line medium" />
+    </div>
+    <div className="skeleton-card">
+      <div className="skeleton-line short" />
+      <div className="skeleton-line medium" />
+    </div>
+  </div>;
 }
 
 async function readVoiceResponse(
@@ -274,9 +366,10 @@ function formatTimestamp(value: string) {
   return parsed.toLocaleString('ru-BY', { timeZone: 'Europe/Minsk' }) + ' (Минск)';
 }
 
-function mutate<T>(session: Session, path: string, body: object, method = 'POST', headers: Record<string, string> = {}) {
+function mutate<T>(session: Session, path: string, body: object, method = 'POST', headers: Record<string, string> = {}, signal?: AbortSignal) {
   return api<T>(path, {
     method,
+    signal,
     headers: {
       'Content-Type': 'application/json',
       'X-CSRF-Token': session.csrf,
@@ -311,16 +404,91 @@ function Icon({ name }: { name: keyof typeof iconPaths }) {
   </svg>;
 }
 
-function PaymentCard({ run, payment, session, refresh }: { run: Run; payment: Payment; session: Session; refresh: () => Promise<void> }) {
+function compactForecastAnswer(answer: string) {
+  return answer.replace(/\n?(?:Допущения|Не хватает данных):[\s\S]*$/u, '').trim();
+}
+
+function PaymentCard({
+  run, payment, session, refresh, onAuthExpired, onDirtyChange, requestConfirm,
+}: {
+  run: Run;
+  payment: Payment;
+  session: Session;
+  refresh: () => Promise<void>;
+  onAuthExpired: () => void;
+  onDirtyChange: (id: string, dirty: boolean) => void;
+  requestConfirm: (options: ConfirmOptions) => void;
+}) {
   const [challenge, setChallenge] = useState<Challenge>();
   const [code, setCode] = useState('');
-  const [purpose, setPurpose] = useState<string>();
+  const [codeError, setCodeError] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [staleVersionWarning, setStaleVersionWarning] = useState(false);
+  const [editRecipient, setEditRecipient] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editPurpose, setEditPurpose] = useState('');
+  const [editErrors, setEditErrors] = useState<{ recipient?: string; amount?: string; purpose?: string }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [authExpired, setAuthExpired] = useState(false);
   const challengeButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
+  const cancelTriggerButton = useRef<HTMLButtonElement>(null);
+  const editFormRef = useRef<HTMLFormElement>(null);
+  const prevVersionRef = useRef(payment.version);
   const confirmKey = useRef<{ version: number; token: string; code: string; key: string } | null>(null);
   const active = run.status === 'waiting_confirmation';
+  const editDirty = editing && (editRecipient !== payment.recipient || editAmount !== payment.amount || editPurpose !== payment.purpose);
+  useEffect(() => {
+    if (payment.version !== prevVersionRef.current) {
+      prevVersionRef.current = payment.version;
+      if (editing) setStaleVersionWarning(true);
+      else setStaleVersionWarning(false);
+    }
+  }, [payment.version, editing]);
+  function validateEditField(field: 'recipient' | 'amount' | 'purpose', value: string): string | undefined {
+    const trimmed = value.trim();
+    if (field === 'recipient') return trimmed ? undefined : 'Укажите получателя.';
+    if (field === 'purpose') return trimmed ? undefined : 'Укажите назначение платежа.';
+    const normalized = trimmed.replace(',', '.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(normalized) || Number(normalized) <= 0) {
+      return 'Введите положительную сумму (например, 150.00).';
+    }
+    return undefined;
+  }
+  function validateAllEditFields(): boolean {
+    const next = {
+      recipient: validateEditField('recipient', editRecipient),
+      amount: validateEditField('amount', editAmount),
+      purpose: validateEditField('purpose', editPurpose),
+    };
+    setEditErrors(next);
+    return !next.recipient && !next.amount && !next.purpose;
+  }
+  function cancelEditing() {
+    const close = () => {
+      setEditing(false);
+      setEditErrors({});
+      setStaleVersionWarning(false);
+      requestAnimationFrame(() => editButton.current?.focus());
+    };
+    if (editDirty) {
+      requestConfirm({
+        title: 'Несохранённые изменения',
+        message: 'Есть несохранённые изменения в платеже. Закрыть без сохранения?',
+        confirmLabel: 'Сбросить изменения',
+        danger: true,
+        onConfirm: close,
+      });
+      return;
+    }
+    close();
+  }
+  useEffect(() => {
+    onDirtyChange(payment.id, editDirty);
+    return () => onDirtyChange(payment.id, false);
+  }, [payment.id, editDirty, onDirtyChange]);
   const base = '/payments/' + encodeURIComponent(payment.id);
   const fields: [string, string][] = [
     ['Получатель', payment.recipient],
@@ -348,14 +516,22 @@ function PaymentCard({ run, payment, session, refresh }: { run: Run; payment: Pa
   const signatureRejection = run.trace?.slice().reverse().find(step => step.operation === 'POST /sign rejected');
 
   async function act(action: () => Promise<void>) {
-    setBusy(true); setError('');
-    try { await action(); } catch (e) { setError((e as Error).message); }
+    setBusy(true); setError(''); setAuthExpired(false);
+    try { await action(); } catch (e) {
+      setError((e as Error).message);
+      if (isAuthExpiredError(e)) setAuthExpired(true);
+    }
     finally { setBusy(false); }
   }
 
   function closeChallenge() {
     setChallenge(undefined);
     setCode('');
+    setCodeError(undefined);
+  }
+  function closeConfirmingCancel() {
+    setConfirmingCancel(false);
+    requestAnimationFrame(() => cancelTriggerButton.current?.focus());
   }
 
   useEffect(() => {
@@ -363,7 +539,7 @@ function PaymentCard({ run, payment, session, refresh }: { run: Run; payment: Pa
   }, [error, active, challenge]);
 
   return <section className="payment" data-status={run.status} aria-label="Карточка платежа">
-    <div className="cardhead"><strong>Платёж</strong><span className="status" role="status">{active ? runLabels[run.status] : run.bank_status ?? (
+    <div className="cardhead"><strong>Платёж</strong><span className="status" role="status">{active || run.status === 'cancelled' ? runLabels[run.status] : run.bank_status ?? (
       runLabels[run.status] ?? 'Статус уточняется'
     )}</span></div>
     <div className="money-summary"><span>{active ? 'К списанию с комиссией' : 'Сумма платежа с комиссией'}</span><strong>{money(payment.total, payment.currency)}</strong></div>
@@ -393,15 +569,18 @@ function PaymentCard({ run, payment, session, refresh }: { run: Run; payment: Pa
       {signatureRejection && <p>Последняя ошибка подписи · {signatureRejection.outcome}</p>}
       {active && <p>Черновик ожидает подтверждения.</p>}
     </details>
-    {documentDate && <p className="hint">Дата документа: {formatTimestamp(documentDate)}</p>}
     {signedAt && <p className="hint">Подписан {formatTimestamp(signedAt)}</p>}
     {!signedAt && run.confirmed_at && <p className="hint">Ответ на подпись получен {formatTimestamp(run.confirmed_at)}</p>}
     {bankAcceptedAt && <p className="hint">Принят банком: {formatTimestamp(bankAcceptedAt)}</p>}
-    {settledAt && <p className="hint">Расчёт BISS: {formatTimestamp(settledAt)}</p>}
-    {creditedAt && <p className="hint">Зачислен: {formatTimestamp(creditedAt)}</p>}
-    {returnedAt && <p className="hint">Возврат: {formatTimestamp(returnedAt)}</p>}
-    {run.bank_result?.stage && <p className="hint">Этап: {run.bank_result.stage}</p>}
-    {run.bank_result?.reconciliation && <p className="hint">Сверка: {run.bank_result.reconciliation}</p>}
+    {documentDate && <p className="hint">Дата документа: {formatTimestamp(documentDate)}</p>}
+    {(settledAt || creditedAt || returnedAt || run.bank_result?.stage || run.bank_result?.reconciliation) && <details className="mx-details">
+      <summary>Детали обработки</summary>
+      {settledAt && <p className="hint">Расчёт BISS: {formatTimestamp(settledAt)}</p>}
+      {creditedAt && <p className="hint">Зачислен: {formatTimestamp(creditedAt)}</p>}
+      {returnedAt && <p className="hint">Возврат: {formatTimestamp(returnedAt)}</p>}
+      {run.bank_result?.stage && <p className="hint">Этап: {run.bank_result.stage}</p>}
+      {run.bank_result?.reconciliation && <p className="hint">Сверка: {run.bank_result.reconciliation}</p>}
+    </details>}
     {run.bank_result?.reason && run.bank_result.reason !== run.answer && <p className="hint">{run.bank_result.reason}</p>}
     {nextStep && nextStep !== run.answer && <p className="hint">{nextStep}</p>}
     {!!run.payment_history?.length && <details className="mx-details">
@@ -427,56 +606,204 @@ function PaymentCard({ run, payment, session, refresh }: { run: Run; payment: Pa
       </li>)}</ul>}
     </details>}
     {active && <div>
-      {purpose !== undefined ? <form onSubmit={event => {
-        event.preventDefault(); void act(async () => {
-          await mutate(session, base, { version: payment.version, purpose }, 'PATCH', { 'Idempotency-Key': crypto.randomUUID() });
-          setPurpose(undefined); setChallenge(undefined); await refresh();
+      {editing ? <form ref={editFormRef} noValidate onKeyDown={event => {
+        if (event.key === 'Escape' && !busy) cancelEditing();
+      }} onSubmit={event => {
+        event.preventDefault();
+        if (!validateAllEditFields()) return;
+        void act(async () => {
+          await mutate(session, base, {
+            version: payment.version,
+            recipient: editRecipient.trim(),
+            amount: editAmount.trim().replace(',', '.'),
+            purpose: editPurpose.trim(),
+          }, 'PATCH', { 'Idempotency-Key': crypto.randomUUID() });
+          setEditing(false); setEditErrors({}); setStaleVersionWarning(false); setChallenge(undefined); await refresh();
         });
       }}>
-        <label>Назначение платежа<input autoFocus required maxLength={200} value={purpose} onChange={event => setPurpose(event.target.value)} /></label>
-        <div className="actions"><button disabled={busy}>Сохранить</button><button type="button" className="plain" disabled={busy} onClick={() => {
-          setPurpose(undefined);
-          requestAnimationFrame(() => editButton.current?.focus());
-        }}>Назад</button></div>
-      </form> : challenge ? <form onSubmit={event => {
-        event.preventDefault(); void act(async () => {
-          if (!confirmKey.current || confirmKey.current.version !== payment.version || confirmKey.current.token !== challenge.token || confirmKey.current.code !== code) {
-            confirmKey.current = { version: payment.version, token: challenge.token, code, key: crypto.randomUUID() };
+        {staleVersionWarning && <p className="recipient-warning" role="status">
+          Черновик обновился на сервере. Проверьте значения перед сохранением или нажмите «Сбросить», чтобы подтянуть актуальные данные.
+        </p>}
+        <label>Получатель
+          <input autoFocus required maxLength={200} value={editRecipient} aria-invalid={!!editErrors.recipient}
+            onBlur={() => setEditErrors(prev => ({ ...prev, recipient: validateEditField('recipient', editRecipient) }))}
+            onChange={event => {
+              const v = event.target.value;
+              setEditRecipient(v);
+              if (editErrors.recipient) setEditErrors(prev => ({ ...prev, recipient: validateEditField('recipient', v) }));
+            }} />
+          {editErrors.recipient && <span className="field-error" role="alert">{editErrors.recipient}</span>}
+        </label>
+        <label>Сумма ({payment.currency})
+          <input required inputMode="decimal" maxLength={32} value={editAmount} aria-invalid={!!editErrors.amount}
+            onBlur={() => setEditErrors(prev => ({ ...prev, amount: validateEditField('amount', editAmount) }))}
+            onChange={event => {
+              const v = event.target.value;
+              setEditAmount(v);
+              if (editErrors.amount) setEditErrors(prev => ({ ...prev, amount: validateEditField('amount', v) }));
+            }} />
+          {editErrors.amount && <span className="field-error" role="alert">{editErrors.amount}</span>}
+        </label>
+        <label>Назначение платежа
+          <input required maxLength={200} value={editPurpose} aria-invalid={!!editErrors.purpose}
+            onBlur={() => setEditErrors(prev => ({ ...prev, purpose: validateEditField('purpose', editPurpose) }))}
+            onChange={event => {
+              const v = event.target.value;
+              setEditPurpose(v);
+              if (editErrors.purpose) setEditErrors(prev => ({ ...prev, purpose: validateEditField('purpose', v) }));
+            }} />
+          {editErrors.purpose && <span className="field-error" role="alert">{editErrors.purpose}</span>}
+        </label>
+        <div className="actions">
+          <button disabled={busy} aria-busy={busy}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {busy ? 'Сохранение…' : 'Сохранить'}
+          </button>
+          <button type="button" className="plain" disabled={busy || (!editDirty && !staleVersionWarning)} title={!editDirty && !staleVersionWarning ? 'Нет изменённых полей' : undefined} onClick={() => {
+            setEditRecipient(payment.recipient);
+            setEditAmount(payment.amount);
+            setEditPurpose(payment.purpose);
+            setEditErrors({});
+            setStaleVersionWarning(false);
+          }}>Сбросить</button>
+          <button type="button" className="text-button" disabled={busy} onClick={cancelEditing}>Отмена</button>
+        </div>
+      </form> : challenge ? <form noValidate onKeyDown={event => {
+        if (event.key === 'Escape' && !busy) {
+          closeChallenge();
+          requestAnimationFrame(() => challengeButton.current?.focus());
+        }
+      }} onSubmit={event => {
+        event.preventDefault();
+        const trimmedCode = code.trim();
+        if (!/^\d{4}$/.test(trimmedCode)) {
+          setCodeError('Введите 4-значный цифровой код из SMS.');
+          return;
+        }
+        setCodeError(undefined);
+        void act(async () => {
+          if (!confirmKey.current || confirmKey.current.version !== payment.version || confirmKey.current.token !== challenge.token || confirmKey.current.code !== trimmedCode) {
+            confirmKey.current = { version: payment.version, token: challenge.token, code: trimmedCode, key: crypto.randomUUID() };
           }
           try {
-            await mutate(session, base + '/confirm', { version: payment.version, token: challenge.token, code }, 'POST', { 'Idempotency-Key': confirmKey.current.key });
+            await mutate(session, base + '/confirm', { version: payment.version, token: challenge.token, code: trimmedCode }, 'POST', { 'Idempotency-Key': confirmKey.current.key });
             confirmKey.current = null;
           } finally { closeChallenge(); }
           await refresh();
         });
       }}>
-        <label>SMS-код<input autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4}" maxLength={4} value={code} aria-describedby={challenge.demo_code ? 'otp-help-' + payment.id : undefined} onChange={event => setCode(event.target.value)} /></label>
+        <label>SMS-код<input autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4}" maxLength={4} value={code} aria-invalid={!!codeError} aria-describedby={challenge.demo_code ? 'otp-help-' + payment.id : undefined}
+          onBlur={() => {
+            const trimmed = code.trim();
+            if (trimmed && !/^\d{4}$/.test(trimmed)) setCodeError('Введите 4-значный цифровой код из SMS.');
+          }}
+          onChange={event => {
+            const v = event.target.value;
+            setCode(v);
+            if (codeError && /^\d{4}$/.test(v.trim())) setCodeError(undefined);
+          }} />
+          {codeError && <span className="field-error" role="alert">{codeError}</span>}
+        </label>
         {challenge.demo_code ? <p className="hint" id={'otp-help-' + payment.id}>Тестовый код: {challenge.demo_code}. Действует 5 минут.</p>
           : <p className="hint">SMS с кодом отправлен{challenge.phone_masked ? ' на ' + challenge.phone_masked : ''}. Действует 5 минут.</p>}
-        <div className="actions"><button disabled={busy}>Подписать и отправить</button><button className="plain" type="button" disabled={busy} onClick={() => {
-          closeChallenge();
-          requestAnimationFrame(() => challengeButton.current?.focus());
-        }}>Назад</button></div>
-      </form> : <div className="actions">
-        {session.can_sign && <button ref={challengeButton} disabled={busy} onClick={() => void act(async () => setChallenge(await mutate<Challenge>(session, base + '/challenge', { version: payment.version }, 'POST', { 'Idempotency-Key': crypto.randomUUID() })))}>Получить SMS-код</button>}
-        <button className="plain" ref={editButton} disabled={busy} onClick={() => setPurpose(payment.purpose)}>Изменить</button>
-        <button className="text-button" disabled={busy} onClick={() => void act(async () => { await mutate(session, base + '/cancel', { version: payment.version }, 'POST', { 'Idempotency-Key': crypto.randomUUID() }); await refresh(); })}>Отменить платёж</button>
+        <div className="actions">
+          <button disabled={busy} aria-busy={busy}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {busy ? 'Отправка…' : 'Подписать и отправить'}
+          </button>
+          <button className="plain" type="button" disabled={busy} onClick={() => {
+            closeChallenge();
+            requestAnimationFrame(() => challengeButton.current?.focus());
+          }}>Отмена</button>
+        </div>
+      </form> : confirmingCancel ? <div className="actions" role="group" aria-label="Подтверждение отмены платежа" onKeyDown={event => {
+        if (event.key === 'Escape' && !busy) closeConfirmingCancel();
+      }}>
+        <span className="hint">Отменить черновик на {money(payment.total, payment.currency)}?</span>
+        <button type="button" className="text-button danger-text" disabled={busy} aria-busy={busy} onClick={() => void act(async () => {
+          await mutate(session, base + '/cancel', { version: payment.version }, 'POST', { 'Idempotency-Key': crypto.randomUUID() });
+          setConfirmingCancel(false);
+          await refresh();
+        })}>
+          {busy && <span className="spinner" aria-hidden="true" />}
+          {busy ? 'Отменяем…' : 'Да, отменить'}
+        </button>
+        <button type="button" className="plain" disabled={busy} autoFocus onClick={closeConfirmingCancel}>Оставить</button>
+      </div> : <div className="actions">
+        {session.can_sign && <button ref={challengeButton} disabled={busy} aria-busy={busy} onClick={() => void act(async () => setChallenge(await mutate<Challenge>(session, base + '/challenge', { version: payment.version }, 'POST', { 'Idempotency-Key': crypto.randomUUID() })))}>
+          {busy && <span className="spinner" aria-hidden="true" />}
+          {busy ? 'Отправка кода…' : 'Получить SMS-код'}
+        </button>}
+        <button className="plain" ref={editButton} disabled={busy} onClick={() => {
+          setEditRecipient(payment.recipient);
+          setEditAmount(payment.amount);
+          setEditPurpose(payment.purpose);
+          setEditErrors({});
+          setStaleVersionWarning(false);
+          setEditing(true);
+          requestAnimationFrame(() => editFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+        }}>Изменить</button>
+        <button ref={cancelTriggerButton} className="text-button danger-text danger-action" disabled={busy} onClick={() => setConfirmingCancel(true)}>Отменить платёж</button>
       </div>}
       {!session.can_sign && <p className="hint">У вашей сессии нет права подписи.</p>}
     </div>}
-    {error && <p role="alert" className="error">{error}</p>}
+    {error && <p role="alert" className="error">{error}{authExpired && <> <button type="button" className="text-button" onClick={onAuthExpired}>Войти заново</button></>}</p>}
   </section>;
 }
 
 function App() {
   const [session, setSession] = useState<Session>();
   const [runs, setRuns] = useState<Run[]>([]);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => sessionStorage.getItem('bbagent-draft') ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [canRetrySend, setCanRetrySend] = useState(false);
+  const [authExpired, setAuthExpired] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<ConfirmOptions | null>(null);
+  const requestConfirm = useCallback((options: ConfirmOptions) => setConfirmModal(options), []);
+  const [toast, setToast] = useState<{ id: number; message: string; undoLabel?: string; onUndo?: () => void } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const scheduleToastDismiss = useCallback((id: number) => {
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(prev => prev?.id === id ? null : prev), 7000);
+  }, []);
+  const showToast = useCallback((message: string, undoLabel?: string, onUndo?: () => void) => {
+    const id = Date.now();
+    setToast({ id, message, undoLabel, onUndo });
+    scheduleToastDismiss(id);
+  }, [scheduleToastDismiss]);
+  const [networkOffline, setNetworkOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [docFieldErrors, setDocFieldErrors] = useState<{ recipient?: string; amount?: string; currency?: string }>({});
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const sendAbort = useRef<AbortController | null>(null);
+  const recognizeAbort = useRef<AbortController | null>(null);
+  const transcribeAbort = useRef<AbortController | null>(null);
+  const discardRecording = useRef(false);
+  const [dirtyPayments, setDirtyPayments] = useState<Record<string, boolean>>({});
+  const hasDirtyPayment = Object.values(dirtyPayments).some(Boolean);
+  const handleDirtyChange = useCallback((id: string, dirty: boolean) => {
+    setDirtyPayments(prev => {
+      if (!!prev[id] === dirty) return prev;
+      const next = { ...prev };
+      if (dirty) next[id] = true;
+      else delete next[id];
+      return next;
+    });
+  }, []);
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [needsLogin, setNeedsLogin] = useState(false);
   const [redirectLogin, setRedirectLogin] = useState(false);
+  const reauthenticate = useCallback(() => {
+    if (redirectLogin) {
+      window.location.assign('/auth/start');
+      return;
+    }
+    setSession(undefined);
+    setNeedsLogin(true);
+    setError('');
+    setAuthExpired(false);
+  }, [redirectLogin]);
   const [username, setUsername] = useState('director');
   const [password, setPassword] = useState('');
   const [offline, setOffline] = useState<string[]>([]);
@@ -493,6 +820,7 @@ function App() {
   const animatedRuns = useRef(new Set<string>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
   const [requestingMicrophone, setRequestingMicrophone] = useState(false);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
@@ -512,11 +840,61 @@ function App() {
   }
 
 
+  useEffect(() => {
+    if (!recording) {
+      setRecordingSeconds(0);
+      return;
+    }
+    setRecordingSeconds(0);
+    const interval = window.setInterval(() => setRecordingSeconds(s => Math.min(59, s + 1)), 1000);
+    return () => window.clearInterval(interval);
+  }, [recording]);
+
+  useEffect(() => {
+    if (layoutRef.current) layoutRef.current.inert = !!confirmModal;
+  }, [confirmModal]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !confirmModal) setToast(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [toast, confirmModal]);
+
   useEffect(() => () => {
     window.clearTimeout(recordingTimeout.current);
+    window.clearTimeout(toastTimer.current);
+    sendAbort.current?.abort();
+    recognizeAbort.current?.abort();
+    transcribeAbort.current?.abort();
     if (mediaRecorder.current) mediaRecorder.current.onstop = null;
     microphone.current?.getTracks().forEach(track => track.stop());
     speechAudio.current?.pause();
+  }, []);
+
+  useEffect(() => {
+    if (draft) sessionStorage.setItem('bbagent-draft', draft);
+    else sessionStorage.removeItem('bbagent-draft');
+  }, [draft]);
+
+  useLayoutEffect(() => {
+    const el = composer.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 136) + 'px';
+  }, [draft]);
+
+  useEffect(() => {
+    const onOnline = () => setNetworkOffline(false);
+    const onOffline = () => setNetworkOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, []);
 
   function stopSpeech() {
@@ -621,8 +999,38 @@ function App() {
   useEffect(() => { void loadSession(); }, []);
 
   const subscriptions = useRef(new Map<string, EventSource>());
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(!document.hidden);
+    const onPageHide = () => {
+      subscriptions.current.forEach(stream => stream.close());
+      subscriptions.current.clear();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draft.trim() && !documentReview && !hasDirtyPayment) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [draft, documentReview, hasDirtyPayment]);
+
   useEffect(() => {
     const open = subscriptions.current;
+    if (!pageVisible || networkOffline) {
+      open.forEach(stream => stream.close());
+      open.clear();
+      return;
+    }
     const pending = runs.filter(run => pendingStatuses.includes(run.status));
     for (const [id, stream] of open) {
       if (!pending.some(run => run.run_id === id)) { stream.close(); open.delete(id); }
@@ -640,26 +1048,55 @@ function App() {
       };
       open.set(run.run_id, stream);
     }
-  }, [runs]);
+  }, [runs, pageVisible, networkOffline]);
   useEffect(() => () => subscriptions.current.forEach(stream => stream.close()), []);
+  const lastRun = runs[runs.length - 1];
   useLayoutEffect(() => {
     if (!feed.current || !latestTurn.current) return;
-    feed.current.scrollTop += latestTurn.current.getBoundingClientRect().top -
-      feed.current.getBoundingClientRect().top - 16;
-  }, [latest]);
+    const feedRect = feed.current.getBoundingClientRect();
+    const turnRect = latestTurn.current.getBoundingClientRect();
+    if (turnRect.bottom > feedRect.bottom || turnRect.top < feedRect.top) {
+      feed.current.scrollTop = feed.current.scrollHeight;
+    }
+  }, [latest, lastRun?.status, lastRun?.answer, lastRun?.payment?.version, lastRun?.choices?.length]);
 
   function startDialog() {
     if (!latest) return;
-    sessionStorage.setItem('bbagent-previous-run', latest);
-    setDialogStart(latest);
-    setShowHistory(false);
-    stopSpeech();
-    setDraft('');
-    setDocumentReview(undefined);
-    setVoiceRetry(undefined);
-    setError('');
-    retry.current = null;
-    composer.current?.focus();
+    const resetDialog = () => {
+      sessionStorage.setItem('bbagent-previous-run', latest);
+      setDialogStart(latest);
+      setShowHistory(false);
+      stopSpeech();
+      setDraft('');
+      setDocumentReview(undefined);
+      setDocFieldErrors({});
+      setVoiceRetry(undefined);
+      setError('');
+      setCanRetrySend(false);
+      retry.current = null;
+      composer.current?.focus();
+    };
+    const hasPendingDraft = visibleRuns.some(run => run.payment && run.status === 'waiting_confirmation');
+    if (draft.trim() || documentReview || hasDirtyPayment) {
+      requestConfirm({
+        title: 'Начать новый диалог?',
+        message: 'Есть несохранённый текст, файл или правки платежа. Начать новый диалог и очистить форму?',
+        confirmLabel: 'Начать новый',
+        danger: true,
+        onConfirm: resetDialog,
+      });
+      return;
+    }
+    if (hasPendingDraft) {
+      requestConfirm({
+        title: 'Есть неподтверждённый платёж',
+        message: 'В текущем диалоге есть неподтверждённый черновик платежа. Начать новый диалог?',
+        confirmLabel: 'Начать новый',
+        onConfirm: resetDialog,
+      });
+      return;
+    }
+    resetDialog();
   }
 
   async function recognize(file: File) {
@@ -670,31 +1107,47 @@ function App() {
       setDocumentReview({ status: 'failed', name: file.name, error: mx ? 'MX-файл превышает лимит 64 КБ.' : 'Файл слишком большой. Максимум 8 МБ.' });
       return;
     }
+    recognizeAbort.current?.abort();
+    const controller = new AbortController();
+    recognizeAbort.current = controller;
     setDocumentReview({ status: 'reading', name: file.name });
+    setDocFieldErrors({});
     setError('');
     const form = new FormData();
     form.append('file', file);
     try {
       const result = await api<RecognizedDocument>('/api/documents/recognize', {
-        method: 'POST', headers: { 'X-CSRF-Token': session.csrf }, body: form,
+        method: 'POST', headers: { 'X-CSRF-Token': session.csrf }, body: form, signal: controller.signal,
       });
       setDocumentReview({
         status: 'ready', name: file.name, text: result.text, mx: result.mx,
         canUseFields: result.method !== 'mx',
         fields: { recipient: '', amount: '', currency: '', purpose: '', ...result.fields },
       });
-    } catch (e) { setDocumentReview({ status: 'failed', name: file.name, error: (e as Error).message }); }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') {
+        setDocumentReview(undefined);
+        showToast('Распознавание документа отменено.');
+        return;
+      }
+      setDocumentReview({ status: 'failed', name: file.name, error: (e as Error).message });
+    } finally {
+      if (recognizeAbort.current === controller) recognizeAbort.current = null;
+    }
   }
 
   async function transcribe(blob: Blob) {
     if (!session) return;
+    transcribeAbort.current?.abort();
+    const controller = new AbortController();
+    transcribeAbort.current = controller;
     setTranscribing(true); setVoiceStage('uploading'); setError('');
     const form = new FormData();
     form.append('file', blob, 'voice');
     try {
       const response = await fetch('/api/voice/transcribe', {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'X-CSRF-Token': session.csrf, Accept: 'application/x-ndjson' }, body: form,
+        headers: { 'X-CSRF-Token': session.csrf, Accept: 'application/x-ndjson' }, body: form, signal: controller.signal,
       });
       const text = (await readVoiceResponse(response, setPartialVoice, setVoiceStage)).trim();
       setVoiceRetry(undefined);
@@ -705,14 +1158,23 @@ function App() {
         setError('Речь не распознана. Говорите ближе к микрофону и попробуйте ещё раз.');
       }
     } catch (e) {
+      if ((e as Error).name === 'AbortError') {
+        setVoiceRetry(blob);
+        showToast('Распознавание речи отменено.');
+        return;
+      }
       setVoiceRetry(blob);
       setError((e as Error).message);
-    } finally { setTranscribing(false); setPartialVoice(''); }
+    } finally {
+      if (transcribeAbort.current === controller) transcribeAbort.current = null;
+      setTranscribing(false); setPartialVoice('');
+    }
   }
 
-  async function toggleVoiceRecording() {
+  async function toggleVoiceRecording(discard = false) {
     if (!session || busy || transcribing || requestingMicrophone || recognizingDocument) return;
     if (recording && mediaRecorder.current) {
+      discardRecording.current = discard;
       mediaRecorder.current.stop();
       return;
     }
@@ -739,6 +1201,11 @@ function App() {
         microphone.current = null;
         mediaRecorder.current = null;
         setRecording(false);
+        if (discardRecording.current) {
+          discardRecording.current = false;
+          showToast('Запись отменена.');
+          return;
+        }
         const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || 'audio/webm' });
         if (blob.size === 0) {
           setError('Запись пуста. Попробуйте ещё раз.');
@@ -746,6 +1213,7 @@ function App() {
         }
         void transcribe(blob);
       };
+      discardRecording.current = false;
       mediaRecorder.current = recorder;
       recorder.start();
       recordingTimeout.current = window.setTimeout(() => {
@@ -756,7 +1224,7 @@ function App() {
       microphone.current?.getTracks().forEach(track => track.stop());
       microphone.current = null;
       mediaRecorder.current = null;
-      setError('Не удалось получить доступ к микрофону.');
+      setError('Не удалось получить доступ к микрофону. Разрешите доступ в настройках браузера и попробуйте снова.');
     } finally {
       setRequestingMicrophone(false);
     }
@@ -776,18 +1244,36 @@ function App() {
     if (!retry.current || retry.current.message !== message || retry.current.continuation !== continuation) {
       retry.current = { message, continuation, key: crypto.randomUUID() };
     }
-    setBusy(true); setError('');
+    sendAbort.current?.abort();
+    const controller = new AbortController();
+    sendAbort.current = controller;
+    setBusy(true); setError(''); setCanRetrySend(false); setAuthExpired(false);
     try {
       const result = await mutate<{ run_id: string }>(session, '/chat', {
         message, continuation_id: continuation, ...(choiceId ? { choice_id: choiceId } : {}),
-      }, 'POST', { 'Idempotency-Key': retry.current.key });
+      }, 'POST', { 'Idempotency-Key': retry.current.key }, controller.signal);
       animatedRuns.current.add(result.run_id);
       await refresh(result.run_id); retry.current = null; setDraft('');
-    } catch (e) { setError((e as Error).message); setDraft(message); }
-    finally { setBusy(false); }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') {
+        setDraft(message);
+        showToast('Отправка запроса отменена.');
+        return;
+      }
+      setError((e as Error).message);
+      const expired = isAuthExpiredError(e);
+      setAuthExpired(expired);
+      if (!expired) setCanRetrySend(true);
+      setDraft(message);
+    }
+    finally {
+      if (sendAbort.current === controller) sendAbort.current = null;
+      setBusy(false);
+    }
   }
 
   if (!session) {
+    const loginDisabledReason = !username.trim() ? 'Введите логин' : !password ? 'Введите пароль' : undefined;
     return <main className="session-screen">
       {needsLogin && redirectLogin ? <section className="login-box" aria-labelledby="login-title">
         <h1 id="login-title">Вход в бизнес-банк</h1>
@@ -797,95 +1283,163 @@ function App() {
         <label>Логин<input value={username} readOnly={busy} onChange={event => { setUsername(event.target.value); setError(''); }} autoComplete="username" /></label>
         <label>Пароль<input type="password" value={password} readOnly={busy} onChange={event => { setPassword(event.target.value); setError(''); }} autoComplete="current-password" /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="confirm" disabled={busy || !username.trim() || !password}>{busy ? 'Входим…' : 'Войти'}</button>
+        <button type="submit" className="confirm" disabled={busy || !username.trim() || !password} title={loginDisabledReason}>
+          {busy && <span className="spinner" aria-hidden="true" />}
+          {busy ? 'Входим…' : 'Войти'}
+        </button>
       </form> : error ? <div className="login-box">
         <p className="error" role="alert">{error}</p>
         <button className="text-button" onClick={() => void loadSession()}>Повторить загрузку</button>
-      </div> : <p role="status">Проверяем сессию…</p>}
+      </div> : <div className="login-box">
+        <p role="status">Проверяем сессию…</p>
+        <div className="skeleton-line" aria-hidden="true" />
+        <div className="skeleton-line medium" aria-hidden="true" />
+      </div>}
     </main>;
   }
 
+  function handleSwitchUser() {
+    if (draft.trim() || documentReview || hasDirtyPayment) {
+      requestConfirm({
+        title: 'Сменить пользователя?',
+        message: 'Есть несохранённый текст, файл или правки платежа. Выйти на экран входа?',
+        confirmLabel: 'Выйти',
+        danger: true,
+        onConfirm: reauthenticate,
+      });
+      return;
+    }
+    reauthenticate();
+  }
+
   const latestBalance = [...runs].reverse().find(run => run.balance)?.balance ?? session.balance;
-  return <div className="layout">
+  const interactionLocked = busy || recording || requestingMicrophone || transcribing || recognizingDocument;
+  const lockReason = busy ? 'Дождитесь завершения текущего запроса'
+    : recording ? 'Остановите запись голоса'
+    : requestingMicrophone ? 'Ожидаем доступ к микрофону'
+    : transcribing ? 'Дождитесь распознавания речи'
+    : recognizingDocument ? 'Дождитесь чтения документа'
+    : undefined;
+  return <><div ref={layoutRef} className="layout">
     <header className="app-bar">
       <div>
         <h1>Банковский помощник</h1>
         {session.demo && <span className="hint">Демо-режим</span>}
       </div>
-      {latestBalance != null && <div className="account" aria-live="polite">
-        <span className="hint">Расчётный счёт</span>
-        <strong>{money(latestBalance)}</strong>
-      </div>}
+      <div className="app-bar-actions">
+        {latestBalance != null && <div className="account" aria-live="polite">
+          <span className="hint">Расчётный счёт</span>
+          <strong>{money(latestBalance)}</strong>
+        </div>}
+        <button type="button" className="text-button" onClick={handleSwitchUser}>Сменить пользователя</button>
+      </div>
     </header>
+    {networkOffline && <div className="offline-banner" role="status">Нет подключения к интернету. Проверьте сеть.</div>}
     <main className="workspace">
       <aside className="sidebar" aria-labelledby="quick-requests">
         <h2 id="quick-requests">Быстрые запросы</h2>
         <div className="prompts">{prompts.map(({ icon, label, message }) =>
-          <button className="prompt" disabled={busy} key={label} onClick={() => void send(message)}>
+          <button className="prompt" disabled={interactionLocked} title={lockReason} key={label} onClick={() => void send(message)}>
             <Icon name={icon} /><span>{label}</span>
           </button>)}</div>
       </aside>
       {!!runs.length && <div className="conversation-actions">
-        <button className="text-button" disabled={!latest || busy || recording || requestingMicrophone || transcribing || recognizingDocument} onClick={startDialog}>Новый диалог</button>
+        <button className="text-button" disabled={!latest || interactionLocked} title={!latest ? 'Нет активного диалога' : lockReason} onClick={startDialog}>Новый диалог</button>
         {!!firstInDialog && <button className="text-button" aria-expanded={showHistory} aria-controls="conversation" onClick={() => setShowHistory(value => !value)}>
           {showHistory ? 'Скрыть историю' : 'Показать историю'}
         </button>}
       </div>}
-      <section id="conversation" className="feed" ref={feed} aria-label="Переписка" tabIndex={0}>
+      <section id="conversation" className="feed" ref={feed} aria-label="Переписка" tabIndex={0} onScroll={event => {
+        const el = event.currentTarget;
+        setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 160);
+      }}>
         {historyState === 'error' && <div role="alert">Не удалось загрузить историю диалога. <button className="text-button" onClick={() => void loadHistory()}>Повторить загрузку</button></div>}
-        {historyState === 'loading' && <p role="status">Загружаем историю…</p>}
-        {historyState === 'ready' && !visibleRuns.length && <div className="welcome"><p>Запросы и результаты появятся здесь.</p></div>}
-        {visibleRuns.map(run => <article key={run.run_id} className="turn" ref={run.run_id === latest ? latestTurn : null}>
+        {historyState === 'loading' && <>
+          <p role="status">Загружаем историю…</p>
+          <SkeletonList />
+        </>}
+        {historyState === 'ready' && !visibleRuns.length && <div className="welcome">
+          <p>Запросы и результаты появятся здесь. Выберите быстрый запрос или напишите свой.</p>
+          <div className="welcome-actions">
+            <button type="button" className="plain" onClick={() => composer.current?.focus()}>Написать запрос</button>
+          </div>
+        </div>}
+        {visibleRuns.map(run => {
+          const filteredSources = (run.sources ?? []).filter(source => {
+            const id = String(source.id ?? '');
+            const label = String(source.label ?? '');
+            if (/^(?:obs_|policy_refusal|CP-\d+|c\d+$)/i.test(id)) return false;
+            if (source.type === 'account' || /^Счёт\s+BY/i.test(label) || /^BY\d{2}[A-Z0-9]{10,}$/i.test(id)) return false;
+            return true;
+          });
+          const rawAnswer = run.forecast ? compactForecastAnswer(run.answer) : run.answer;
+          const answerText = run.status === 'failed' && rawAnswer
+            ? rawAnswer.replace(/\s*\([a-z0-9_]+,\s*trace_id=[^)]+\)/gi, '')
+            : rawAnswer;
+          const showPlan = !!run.plan?.length && ['working', 'submitting', 'failed'].includes(run.status);
+          const showStatus = !run.payment && !['complete', 'answered'].includes(run.status);
+          const forecastNotesCount = (run.forecast?.assumptions?.length ?? 0) + (run.forecast?.gaps?.length ?? 0);
+          return <article key={run.run_id} className="turn" ref={run.run_id === latest ? latestTurn : null}>
           {run.message && <p className="user-message">{run.message}</p>}
-          {!!run.plan?.length && <ol className="run-plan" aria-label="План запроса">
-            {run.plan.map(step => <li key={step.id} data-status={step.status}>
-              <span>{step.label}</span><small>{planStatusLabels[step.status]}</small>
-            </li>)}
-          </ol>}
+          {showPlan && (() => {
+            const active = run.plan!.find(step => step.status === 'in_progress')
+              ?? run.plan!.find(step => step.status === 'failed')
+              ?? [...run.plan!].reverse().find(step => step.status === 'completed')
+              ?? run.plan![0];
+            const doneCount = run.plan!.filter(step => step.status === 'completed').length;
+            return (
+              <details className="run-plan-card" aria-label="Статус задания">
+                <summary data-status={active.status}>
+                  <span>{active.label}</span>
+                  <small>{planStatusLabels[active.status]} · {doneCount}/{run.plan!.length}</small>
+                </summary>
+                <ol className="run-plan" aria-label="План запроса">
+                  {run.plan!.map(step => <li key={step.id} data-status={step.status}>
+                    <span>{step.label}</span><small>{planStatusLabels[step.status]}</small>
+                  </li>)}
+                </ol>
+              </details>
+            );
+          })()}
           <div className="answer">
-            {!run.payment && <p className="run-status" role="status"><span className="status">{run.status === 'working' && run.activity
+            {showStatus && <p className="run-status" role="status"><span className="status" data-status={run.status}>{run.status === 'working' && run.activity
               ? activityLabels[run.activity] : runLabels[run.status] ?? 'Статус уточняется'}</span></p>}
-            {run.status !== 'working' && (!run.payment || run.answer !== run.bank_status) &&
-              <ProgressiveAnswer key={run.answer} text={run.answer}
+            {run.status !== 'working' && (!run.payment || answerText !== run.bank_status) && answerText &&
+              <ProgressiveAnswer key={answerText} text={answerText}
                 animate={animatedRuns.current.has(run.run_id) && !run.payment && !run.forecast}
                 onComplete={() => animatedRuns.current.delete(run.run_id)} />}
-            {!pendingStatuses.includes(run.status) && <button type="button" className="text-button listen"
-              onClick={() => speak(run)} disabled={recording || requestingMicrophone} aria-pressed={spokenRun === run.run_id}>
-              {spokenRun === run.run_id ? 'Остановить озвучивание' : 'Прослушать ответ'}
-            </button>}
             {spokenRun === run.run_id && speechLoading && <p className="hint" role="status">Готовим озвучивание…</p>}
             {!run.payment && !run.forecast && run.bank_result?.operation === 'Balance' && <BalanceSummary bank={run.bank_result} />}
-            {!run.payment && run.next_step && run.next_step !== run.answer && <p className="hint">{run.next_step}</p>}
+            {!run.payment && run.next_step && !answerText?.includes(run.next_step) && <p className="hint">{run.next_step}</p>}
             {offline.includes(run.run_id) && pendingStatuses.includes(run.status) && <small role="status">Восстанавливаем соединение…</small>}
             {!!run.choices?.length && <div className="choices" role="group" aria-label="Варианты выбора">{run.choices.map((choice, idx) =>
-              <button className="plain choice" disabled={busy} key={choice.id ?? choice.label ?? idx} onClick={() => void send(choice.message ?? choice.label, run.run_id, choice.id)}>
+              <button className="plain choice" disabled={interactionLocked} title={lockReason} key={choice.id ?? choice.label ?? idx} onClick={() => void send(choice.message ?? choice.label, run.run_id, choice.id)}>
                 <span>{choice.label}</span>
                 {choice.id && !choice.label.includes(choice.id) && <code className="choice-id">{choice.id}</code>}
               </button>)}</div>}
-            {run.sources?.map((source, idx) => <details className="source" key={source.id ?? idx}>
-              <summary>
-                {source.label ?? `${source.type === 'document' || !source.type ? 'Документ' : source.type} ${source.id}`}
-                {source.date ? ` · ${source.date}` : ''}
-              </summary>
-              {(source.recipient || source.amount != null) && <p>
-                {source.recipient ?? ''}{source.recipient && source.amount != null ? ' · ' : ''}
-                {source.amount != null ? money(source.amount, source.currency ?? 'BYN') : ''}
-              </p>}
-              {source.purpose && <p>{source.purpose}</p>}
-              {source.type === 'transaction' && <button type="button" className="plain" disabled={busy}
-                onClick={() => void send(`Объясни операцию ${source.id}`, run.run_id)}>Объяснить операцию</button>}
-              {source.type === 'rule' && (source.version || source.source_ref) && <p className="hint">
-                {[source.version && `${source.id} · версия ${source.version}`, source.source_ref].filter(Boolean).join(' · ')}
-              </p>}
-              {(source.operation || source.step_id) && <p className="hint">
-                {source.operation && <span>Операция: {source.operation} </span>}
-                {source.step_id && <button type="button" className="text-button source-link" onClick={() => {
-                  const traceDetails = document.getElementById('trace-' + run.run_id) as HTMLDetailsElement | null;
-                  if (traceDetails) traceDetails.open = true;
-                  document.getElementById(`step-${run.run_id}-${source.step_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }}>Показать шаг</button>}
-              </p>}
-            </details>)}
+            {!!filteredSources.length && <details className="sources-group">
+              <summary>Источники ({filteredSources.length})</summary>
+              <div className="sources-list">{filteredSources.map((source, idx) => <div className="source-item" key={source.id ?? idx}>
+                <strong>
+                  {source.label ?? `${source.type === 'document' || !source.type ? 'Документ' : source.type} ${source.id}`}
+                  {source.date ? ` · ${source.date}` : ''}
+                </strong>
+                {(source.recipient || source.amount != null) && <p>
+                  {source.recipient ?? ''}{source.recipient && source.amount != null ? ' · ' : ''}
+                  {source.amount != null ? money(source.amount, source.currency ?? 'BYN') : ''}
+                </p>}
+                {source.purpose && <p>{source.purpose}</p>}
+                {source.type === 'transaction' && <div className="source-actions">
+                  <button type="button" className="text-button source-action" disabled={interactionLocked} title={lockReason}
+                    onClick={() => void send(`Объясни операцию ${source.id}`, run.run_id)}>Объяснить операцию</button>
+                  <button type="button" className="text-button source-action" disabled={interactionLocked} title={lockReason}
+                    onClick={() => void send(`Повтори платёж по документу ${source.id}`, run.run_id)}>Повторить платёж</button>
+                </div>}
+                {source.type === 'rule' && (source.version || source.source_ref) && <p className="hint">
+                  {[source.version && `${source.id} · версия ${source.version}`, source.source_ref].filter(Boolean).join(' · ')}
+                </p>}
+              </div>)}</div>
+            </details>}
             {run.forecast && <section className="payment forecast" aria-label="Прогноз остатка">
               <div className="cardhead"><strong>Прогноз остатка</strong><span className="hint">{run.forecast.horizon}</span></div>
               {(run.forecast.balance_date || run.forecast.target_date) && <p className="hint">
@@ -903,51 +1457,69 @@ function App() {
                 {([['Текущий остаток', run.forecast.balance], ['Поступления', run.forecast.incoming]]).map(([label, value]) =>
                   <React.Fragment key={label}><dt>{label}</dt><dd>{money(value, run.forecast!.currency)}</dd></React.Fragment>)}
               </dl>
-              {run.forecast.assumptions?.map(item => <p key={item}><b>Допущение.</b> {item}</p>)}
-              {run.forecast.gaps?.map(item => <p key={item}><b>Не хватает данных.</b> {item}</p>)}
-              {!!run.forecast.sources?.length && <p className="hint">Расчёт использует банковский остаток и известные будущие операции. Источники показаны выше.</p>}
+              {forecastNotesCount > 0 && <details className="mx-details">
+                <summary>Допущения и ограничения ({forecastNotesCount})</summary>
+                {run.forecast.assumptions?.map(item => <p key={item}><b>Допущение.</b> {item}</p>)}
+                {run.forecast.gaps?.map(item => <p key={item}><b>Не хватает данных.</b> {item}</p>)}
+              </details>}
             </section>}
-            {run.payment && <PaymentCard key={run.payment.id + ':' + run.payment.version} run={run} payment={run.payment} session={session} refresh={() => refresh(run.run_id)} />}
-            {(!!run.trace?.length || !!run.stages?.length || (run.trace_id && ['working', 'submitting'].includes(run.status))) && <div className="explain">
-              <details id={'trace-' + run.run_id} open={['working', 'submitting'].includes(run.status)}>
-                <summary>Шаги запроса{turnSteps(run).length ? ` (${turnSteps(run).length})` : ''}</summary>
-                {!!run.stages?.length && <ol className="run-stages" aria-label="Статусы запроса">{run.stages.map((stage, index) =>
-                  <li key={index}><strong>{stageLabels[stage.code] ?? stage.code}</strong>
-                    {stage.at && <time dateTime={stage.at}>{formatTimestamp(stage.at)}</time>}</li>)}</ol>}
-                {!!run.trace?.length && <ol>{turnSteps(run).map((step, index, steps) => <li key={index} id={step.step_id && steps.findIndex(candidate => candidate.step_id === step.step_id) === index ? `step-${run.run_id}-${step.step_id}` : undefined}>
-                  <strong>{traceLabels[step.operation] ?? step.operation}</strong>
-                  {step.purpose && <span className="hint">{step.purpose}</span>}
-                  <span>{step.outcome?.startsWith("Шаг ") && traceLabels[step.operation] ? "" : step.outcome}</span>
-                  {step.arguments && <code className="trace-arguments">{compactArguments(step.arguments)}</code>}
-                  {!!step.rule_ids?.length && <span className="hint">Правила: {step.rule_ids.join(', ')}</span>}
-                  {(step.actor || step.duration_ms != null) && <small className="hint">
-                    {[step.actor && `Участник: ${auditActorLabels[step.actor] ?? step.actor}`,
-                      step.duration_ms != null && `Длительность: ${step.duration_ms} мс`].filter(Boolean).join(' · ')}
-                  </small>}
-                  {step.at && <time dateTime={step.at}>{formatTimestamp(step.at)}</time>}
-                </li>)}</ol>}
-                <small>ID трассировки <code>{run.trace_id}</code></small>
-              </details>
-              {!!run.audit?.length && <details className="mx-details audit">
-                <summary>Аудит операции ({run.audit.length})</summary>
-                <ol>{run.audit.map((entry, index) => <li key={index}>
+            {run.payment && <PaymentCard key={run.payment.id} run={run} payment={run.payment} session={session} refresh={() => refresh(run.run_id)} onAuthExpired={reauthenticate} onDirtyChange={handleDirtyChange} requestConfirm={requestConfirm} />}
+            {run.status !== 'working' && (!!run.audit?.length || !!run.trace_id || !!run.answer || !!run.message) && <div className="turn-toolbar">
+              <button type="button" className="text-button toolbar-btn listen"
+                onClick={() => speak(run)} disabled={recording || requestingMicrophone} aria-pressed={spokenRun === run.run_id} aria-busy={spokenRun === run.run_id && speechLoading}>
+                {spokenRun === run.run_id && speechLoading && <span className="spinner" aria-hidden="true" />}
+                {spokenRun === run.run_id ? (speechLoading ? 'Загрузка…' : 'Остановить') : 'Прослушать ответ'}
+              </button>
+              {answerText && <button type="button" className="text-button toolbar-btn" onClick={() => {
+                void navigator.clipboard?.writeText(answerText).then(
+                  () => showToast('Ответ скопирован.'),
+                  () => setError('Не удалось скопировать ответ в буфер обмена.'),
+                );
+              }}>Копировать</button>}
+              <button type="button" className="text-button toolbar-btn" disabled={interactionLocked} title={lockReason} onClick={() => void send('Почему ты так решил?', run.run_id)}>Почему?</button>
+              {run.status === 'failed' && run.message && <button type="button" className="text-button toolbar-btn" disabled={interactionLocked} title={lockReason}
+                onClick={() => void send(run.message!, run.run_id)}>Повторить запрос</button>}
+              {(!!run.audit?.length || !!run.trace_id) && <details className="mx-details audit">
+                <summary>{run.audit?.length ? `Аудит операции (${run.audit.length})` : 'Трассировка'}</summary>
+                {!!run.audit?.length && <ol>{run.audit.map((entry, index) => <li key={index}>
                   <strong>{auditActorLabels[entry.actor ?? ''] ?? entry.actor ?? 'Система'}</strong>
                   <span> · {entry.action}</span>
                   {entry.at && <time dateTime={entry.at}> · {formatTimestamp(entry.at)}</time>}
                   {!!entry.rule_ids?.length && <span className="hint"> · правила {entry.rule_ids.join(', ')}</span>}
                   {entry.details && Object.keys(entry.details).length > 0 && <code className="trace-arguments">{compactArguments(entry.details)}</code>}
-                </li>)}</ol>
+                </li>)}</ol>}
+                {run.trace_id && <small>ID трассировки <code>{run.trace_id}</code></small>}
               </details>}
-              <button className="plain" disabled={busy} onClick={() => void send('Почему ты так решил?', run.run_id)}>Почему?</button>
             </div>}
           </div>
-        </article>)}
+        </article>;
+        })}
       </section>
       <footer>
-        {error && <p className="error" role="alert">{error}</p>}
+        {showScrollBottom && <div className="scroll-bottom-wrap">
+          <button type="button" className="plain scroll-bottom-btn" onClick={() => {
+            if (feed.current) feed.current.scrollTo({ top: feed.current.scrollHeight, behavior: 'smooth' });
+          }}>К последнему сообщению ↓</button>
+        </div>}
+        {error && <div className="error-banner" role="alert">
+          <p className="error">
+            {error}
+            {authExpired && <> <button type="button" className="text-button" onClick={reauthenticate}>Войти заново</button></>}
+            {canRetrySend && retry.current && !busy && <> <button type="button" className="text-button" onClick={() => {
+              const pending = retry.current;
+              if (pending) void send(pending.message, pending.continuation);
+            }}>Повторить отправку</button></>}
+          </p>
+          <button type="button" className="text-button error-dismiss" aria-label="Закрыть ошибку" onClick={() => { setError(''); setCanRetrySend(false); }}>✕</button>
+        </div>}
         {voiceRetry && !transcribing && <div className="upload-actions">
           <button type="button" className="plain" disabled={busy || recording || recognizingDocument} onClick={() => void transcribe(voiceRetry)}>Повторить распознавание записи</button>
-          <button type="button" className="text-button" onClick={() => { setVoiceRetry(undefined); setError(''); }}>Удалить запись</button>
+          <button type="button" className="text-button" onClick={() => {
+            const saved = voiceRetry;
+            setVoiceRetry(undefined);
+            setError('');
+            showToast('Запись удалена.', 'Отменить', () => setVoiceRetry(saved));
+          }}>Удалить запись</button>
         </div>}
         {documentReview && <section className="document-review" aria-label="Распознанный документ" data-status={documentReview.status}>
           <div className="document-heading">
@@ -958,7 +1530,16 @@ function App() {
                 ? (documentReview.mx.warnings?.length ? 'MX требует сверки' : 'MX проверен по схеме') : 'Готов к проверке реквизитов',
               inserted: 'Реквизиты в сообщении',
             }[documentReview.status]}</span>
-            {documentReview.status !== 'reading' && <button type="button" className="text-button" onClick={() => setDocumentReview(undefined)}>Убрать файл</button>}
+            {documentReview.status === 'reading'
+              ? <button type="button" className="text-button" onClick={() => recognizeAbort.current?.abort()}>Отменить</button>
+              : <button type="button" className="text-button" onClick={() => {
+                const previous = documentReview;
+                setDocumentReview(undefined);
+                setDocFieldErrors({});
+                if (previous.status === 'ready') {
+                  showToast('Файл убран.', 'Отменить', () => setDocumentReview(previous));
+                }
+              }}>Убрать файл</button>}
           </div>
           {documentReview.status === 'failed' && <p className="error" role="alert">{documentReview.error}</p>}
           {documentReview.status === 'ready' && <>
@@ -967,25 +1548,72 @@ function App() {
           <p className="hint">Проверьте распознанные реквизиты. Пустые поля можно заполнить вручную.</p>
           <div className="document-fields">
             {([['recipient', 'Получатель'], ['amount', 'Сумма'], ['currency', 'Валюта'], ['purpose', 'Назначение']] as const).map(([field, label]) =>
-              <label key={field}>{label}<input value={documentReview.fields[field]} maxLength={field === 'purpose' ? 210 : field === 'currency' ? 3 : field === 'recipient' ? 120 : 26} onChange={event => {
-                const value = event.target.value;
-                setDocumentReview(current => current?.status === 'ready' ? { ...current, fields: { ...current.fields, [field]: value } } : current);
-              }} /></label>)}
+              <label key={field}>{label}
+                <input value={documentReview.fields[field]} maxLength={field === 'purpose' ? 210 : field === 'currency' ? 3 : field === 'recipient' ? 120 : 26}
+                  aria-invalid={field === 'recipient' ? !!docFieldErrors.recipient : field === 'amount' ? !!docFieldErrors.amount : field === 'currency' ? !!docFieldErrors.currency : undefined}
+                  onBlur={() => {
+                    const val = documentReview.fields[field].trim();
+                    if (field === 'recipient') {
+                      setDocFieldErrors(prev => ({ ...prev, recipient: val ? undefined : 'Укажите получателя' }));
+                    }
+                    if (field === 'amount') {
+                      const norm = val.replace(',', '.');
+                      setDocFieldErrors(prev => ({ ...prev, amount: val && (!/^\d+(?:\.\d{1,2})?$/.test(norm) || Number(norm) <= 0) ? 'Укажите положительную сумму' : undefined }));
+                    }
+                    if (field === 'currency') {
+                      setDocFieldErrors(prev => ({ ...prev, currency: val && !/^[A-Za-z]{3}$/.test(val) ? 'Код из 3 букв (BYN, RUB)' : undefined }));
+                    }
+                  }}
+                  onChange={event => {
+                    const value = event.target.value;
+                    setDocumentReview(current => current?.status === 'ready' ? { ...current, fields: { ...current.fields, [field]: value } } : current);
+                    if (field === 'recipient' && docFieldErrors.recipient && value.trim()) setDocFieldErrors(prev => ({ ...prev, recipient: undefined }));
+                    if (field === 'amount' && docFieldErrors.amount) setDocFieldErrors(prev => ({ ...prev, amount: undefined }));
+                    if (field === 'currency' && docFieldErrors.currency) setDocFieldErrors(prev => ({ ...prev, currency: undefined }));
+                  }} />
+                {field === 'recipient' && docFieldErrors.recipient && <span className="field-error" role="alert">{docFieldErrors.recipient}</span>}
+                {field === 'amount' && docFieldErrors.amount && <span className="field-error" role="alert">{docFieldErrors.amount}</span>}
+                {field === 'currency' && docFieldErrors.currency && <span className="field-error" role="alert">{docFieldErrors.currency}</span>}
+              </label>)}
           </div>
-          <button type="button" className="plain" disabled={!documentReview.fields.recipient.trim()} onClick={() => {
-            const { recipient, amount, currency, purpose } = documentReview.fields;
-            const fields = [`Получатель: ${recipient.trim()}`, amount.trim() && `Сумма: ${amount.trim()}`, currency.trim() && `Валюта: ${currency.trim().toUpperCase()}`, purpose.trim() && `Назначение: ${purpose.trim()}`];
-            setDraft(fields.filter(Boolean).join('\n'));
-            setDocumentReview({ status: 'inserted', name: documentReview.name });
-            composer.current?.focus();
-          }}>{draft.trim() ? "Заменить сообщение реквизитами" : "Вставить реквизиты в сообщение"}</button>
+          <button type="button" className="plain"
+            disabled={!documentReview.fields.recipient.trim() || !!docFieldErrors.amount || !!docFieldErrors.currency}
+            title={!documentReview.fields.recipient.trim() ? 'Заполните поле «Получатель», чтобы вставить реквизиты' : undefined}
+            onClick={() => {
+              const previousReview = documentReview;
+              const { recipient, amount, currency, purpose } = documentReview.fields;
+              const previousDraft = draft;
+              const fields = [`Получатель: ${recipient.trim()}`, amount.trim() && `Сумма: ${amount.trim()}`, currency.trim() && `Валюта: ${currency.trim().toUpperCase()}`, purpose.trim() && `Назначение: ${purpose.trim()}`];
+              setDraft(fields.filter(Boolean).join('\n'));
+              setDocumentReview({ status: 'inserted', name: documentReview.name });
+              showToast(
+                previousDraft.trim() ? 'Текст сообщения заменён реквизитами.' : 'Реквизиты вставлены в сообщение.',
+                'Отменить',
+                () => {
+                  setDraft(previousDraft);
+                  setDocumentReview(previousReview);
+                },
+              );
+              composer.current?.focus();
+            }}>{draft.trim() ? "Заменить сообщение реквизитами" : "Вставить реквизиты в сообщение"}</button>
+          {!documentReview.fields.recipient.trim() && <p className="hint">Заполните поле «Получатель», чтобы вставить реквизиты.</p>}
           </>}
-          <details><summary>{documentReview.mx ? 'Исходный XML' : 'Распознанный текст'}</summary><pre>{documentReview.text}</pre></details>
+          <details><summary>{documentReview.mx ? 'Исходный XML' : 'Распознанный текст'}</summary><pre tabIndex={0}>{documentReview.text}</pre></details>
           </>}
         </section>}
-        {(busy || transcribing || recording || requestingMicrophone) && <p className="hint" role="status">
-          {requestingMicrophone ? 'Ожидаем доступ к микрофону…' : recording ? 'Идёт запись голоса…' : transcribing ? voiceStages[voiceStage] : 'Отправляем запрос…'}
-        </p>}
+        {(busy || transcribing || recording || requestingMicrophone || recognizingDocument) && <div className="composer-status">
+          <p className="hint" role="status">
+            {requestingMicrophone ? 'Ожидаем доступ к микрофону…'
+              : recording ? `Идёт запись голоса… 0:${String(recordingSeconds).padStart(2, '0')} / 0:59`
+              : transcribing ? voiceStages[voiceStage]
+              : recognizingDocument ? 'Читаем документ…'
+              : 'Отправляем запрос…'}
+          </p>
+          {busy && <button type="button" className="text-button" onClick={() => sendAbort.current?.abort()}>Отменить запрос</button>}
+          {transcribing && <button type="button" className="text-button" onClick={() => transcribeAbort.current?.abort()}>Отменить</button>}
+          {recognizingDocument && <button type="button" className="text-button" onClick={() => recognizeAbort.current?.abort()}>Отменить чтение</button>}
+          {recording && <button type="button" className="text-button danger-text" onClick={() => void toggleVoiceRecording(true)}>Отменить запись</button>}
+        </div>}
         {partialVoice && <p className="voice-preview">{partialVoice}</p>}
         <form className="composer" onSubmit={event => { event.preventDefault(); void send(draft.trim()); }}>
           <input ref={fileInput} type="file" accept=".mx,.xml,.pdf,.docx,.txt,.png,.jpg,.jpeg" hidden onChange={event => {
@@ -993,24 +1621,57 @@ function App() {
             event.currentTarget.value = '';
             if (file) void recognize(file);
           }} />
-          <button type="button" className="mic-button" aria-label="Прикрепить документ" title="MX/XML до 64 КБ, PDF, DOCX, TXT, PNG или JPEG до 8 МБ"
-            disabled={busy || recording || transcribing || requestingMicrophone || recognizingDocument}
-            onClick={() => fileInput.current?.click()}><Icon name="attach" /></button>
-          <textarea ref={composer} aria-label="Сообщение" maxLength={4000} rows={1} placeholder="Напишите банковский запрос" value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          <button type="button" className="mic-button" aria-label="Прикрепить документ" title={interactionLocked ? lockReason : 'MX/XML до 64 КБ, PDF, DOCX, TXT, PNG или JPEG до 8 МБ'}
+            disabled={interactionLocked}
+            onClick={() => fileInput.current?.click()}>
+            {recognizingDocument ? <span className="spinner" aria-hidden="true" /> : <Icon name="attach" />}
+          </button>
+          <textarea ref={composer} aria-label="Сообщение" maxLength={4000} rows={1} placeholder="Напишите банковский запрос" value={draft} onChange={event => {
+            setDraft(event.target.value);
+            if (error && !authExpired) {
+              setError('');
+              setCanRetrySend(false);
+            }
+          }} onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft.trim()); }
           }} />
           <button
             type="button"
             className={recording ? 'mic-button recording' : 'mic-button'}
             disabled={busy || transcribing || requestingMicrophone || recognizingDocument}
+            title={recording ? 'Остановить запись' : (lockReason ?? 'Голосовой ввод')}
             aria-label={recording ? 'Остановить запись' : 'Голосовой ввод'}
-            onClick={() => void toggleVoiceRecording()}
+            onClick={() => void toggleVoiceRecording(false)}
           ><Icon name={recording ? 'stop' : 'mic'} /></button>
-          <button type="submit" disabled={busy || recording || requestingMicrophone || transcribing || recognizingDocument || !draft.trim()} aria-label="Отправить"><Icon name="send" /></button>
+          <button type="submit"
+            disabled={interactionLocked || !draft.trim()}
+            title={!draft.trim() ? 'Введите текст запроса' : lockReason}
+            aria-label="Отправить">{busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" />}</button>
         </form>
       </footer>
     </main>
-  </div>;
+  </div>
+  {toast && <div className="toast" role="status" aria-live="polite"
+    onMouseEnter={() => window.clearTimeout(toastTimer.current)}
+    onMouseLeave={() => scheduleToastDismiss(toast.id)}
+    onFocus={() => window.clearTimeout(toastTimer.current)}
+    onBlur={() => scheduleToastDismiss(toast.id)}>
+    <span>{toast.message}</span>
+    {toast.undoLabel && toast.onUndo && <button type="button" className="text-button" onClick={() => {
+      toast.onUndo?.();
+      setToast(null);
+    }}>{toast.undoLabel}</button>}
+    <button type="button" className="text-button toast-close" aria-label="Закрыть уведомление" onClick={() => setToast(null)}>✕</button>
+  </div>}
+  {confirmModal && <ConfirmModal
+    {...confirmModal}
+    onConfirm={() => {
+      const action = confirmModal.onConfirm;
+      setConfirmModal(null);
+      action();
+    }}
+    onCancel={() => setConfirmModal(null)}
+  />}</>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

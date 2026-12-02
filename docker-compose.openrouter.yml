@@ -10,6 +10,7 @@ services:
   knowledge:
     environment:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set the OpenRouter API key}
+      KNOWLEDGE_RULES_ONLY: "false"
       SEARCH_MODE: ${KNOWLEDGE_SEARCH_MODE:-hybrid}
   web:
     environment:

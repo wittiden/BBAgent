@@ -836,7 +836,7 @@ class KafkaCommandProcessor:
             "Уже зарезервированные по подписанным/принятым черновикам суммы учтены в доступном остатке и повторно не вычитаются",
             "Обязательства и регулярные операции из истории дедуплицированы во избежание двойного счёта",
         ]
-        data_gaps: list[str] = []
+        data_gaps = self.store.forecast_source_gaps(client_id, account_ids)
         if inflows == Decimal("0.00") and not has_estimated_inflow:
             data_gaps.append("Подтверждённые будущие поступления не запланированы в банке")
 

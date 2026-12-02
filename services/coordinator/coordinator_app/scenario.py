@@ -4,8 +4,9 @@ import re
 
 _BALANCE = re.compile(r"баланс|остат|сколько.{0,32}(?:денег|средств)|\bbalance\b", re.I)
 _FORECAST = re.compile(r"прогноз|хватит|к пятниц|\bforecast\b", re.I)
-_PAY = re.compile(r"\b(?:оплат|заплат|перевод|перевед|перевест|перечисл|отправь)\w*|\b(?:pay|transfer)\b", re.I)
+_PAY = re.compile(r"\b(?:оплат|заплат|перевод|перевед|перевест|перечисл|отправ|перекин|скин|кин)\w*|\b(?:pay|transfer)\b", re.I)
 _REPEAT = re.compile(r"повтор\w*\b.{0,70}(?:плат[её]ж|перевод|оплат)", re.I)
+_SPEND_PERIOD = re.compile(r"^\s*кому\s+я\s+больше\s+всего\s+платил\s+за\s+(?:\d{1,2}|три)\s+месяц", re.I)
 _SEARCH = re.compile(
     r"выписк|транзакц|операци|поступлен|зачислен|списан|расход|доход|аналитик|"
     r"доля|кому.{0,40}платил|топ\s+контрагент|"
@@ -39,6 +40,7 @@ READS = {
     "payment": {"find_counterparty", "list_accounts", "get_balance"},
     "repeat": {"get_transactions", "find_counterparty", "list_accounts", "get_balance"},
     "transactions": {"get_transactions"},
+    "analytics": {"list_accounts", "get_transactions"},
     "status": {"get_payment_status"},
     "unknown": {"list_accounts", "get_balance", "find_counterparty", "get_transactions", "calculate_forecast"},
 }
@@ -68,6 +70,11 @@ PLANS: dict[str, list[tuple[str, str, list[tuple[str, int]]]]] = {
     "transactions": [
         ("search", "Найти операции по фильтрам", [("bank_read:get_transactions", 1)]),
         ("answer", "Показать результат и источники", [("answer", 1)]),
+    ],
+    "analytics": [
+        ("period", "Определить период по дате банка", [("bank_read:list_accounts", 1)]),
+        ("search", "Найти расходы за указанный период", [("bank_read:get_transactions", 1)]),
+        ("answer", "Рассчитать суммы и доли расходов", [("answer", 1)]),
     ],
     "forecast": [
         ("balance", "Получить остаток по счёту", [("bank_read:get_balance", 1), ("bank_read:list_accounts", 1)]),
@@ -125,6 +132,8 @@ def classify(message: str) -> str:
         return "status"
     if _RULES.search(message):
         return "rules"
+    if _SPEND_PERIOD.search(message):
+        return "analytics"
     if _SEARCH.search(message):
         return "transactions"
     if _REPEAT.search(message):

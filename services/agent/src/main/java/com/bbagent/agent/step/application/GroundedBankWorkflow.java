@@ -125,6 +125,10 @@ final class GroundedBankWorkflow {
 
     static StepResponse sharedQueries(StepRequest request) {
         String message = request.getMessage().strip();
+        Matcher analytics = SPEND_ANALYTICS.matcher(message);
+        if (analytics.matches()) {
+            return spendAnalytics(request, currentObservation(request), analytics.group(1));
+        }
         Matcher transaction = EXPLAIN_TRANSACTION.matcher(message);
         if (transaction.matches()) {
             return explainTransaction(request, transaction.group(1));
@@ -207,9 +211,6 @@ final class GroundedBankWorkflow {
         if (incoming.matches()) {
             return statementSearch(request, latest, incoming.group(1), incoming.group(2), incoming.group(3),
                     TransactionDirection.CREDIT);
-        }
-        if (SPEND_ANALYTICS.matcher(message).matches()) {
-            return statementSearch(request, latest, null, null, null, TransactionDirection.DEBIT);
         }
         Matcher forecast = FRIDAY_FORECAST.matcher(message);
         if (forecast.matches()) {
@@ -356,6 +357,31 @@ final class GroundedBankWorkflow {
         }
         return read(request, BankReadOperation.GET_TRANSACTIONS, filters.build(),
                 latest == null ? List.of() : List.of(latest.getId()));
+    }
+
+    private static StepResponse spendAnalytics(StepRequest request, Observation latest, String periodMonths) {
+        if (periodMonths == null) {
+            return statementSearch(request, latest, null, null, null, TransactionDirection.DEBIT);
+        }
+        int months = "три".equalsIgnoreCase(periodMonths) ? 3 : Integer.parseInt(periodMonths);
+        if (months < 1) {
+            return clarify(request, "Укажите положительное число месяцев.", List.of(), List.of());
+        }
+        if (latest == null) {
+            return read(request, BankReadOperation.LIST_ACCOUNTS, BankReadFilters.builder().build(), List.of());
+        }
+        if (latest.getTransactions() != null) {
+            return transactionSearchResult(request, latest);
+        }
+        LocalDate asOf = bankDay(latest);
+        if (asOf == null) {
+            return answer(request, "Банк не сообщил операционную дату для расчёта периода расходов.",
+                    "Повторите запрос позже или укажите точные даты.", latest.getId());
+        }
+        return read(request, BankReadOperation.GET_TRANSACTIONS,
+                BankReadFilters.builder().direction(TransactionDirection.DEBIT).limit(50)
+                        .dateFrom(asOf.minusMonths(months).toString()).dateTo(asOf.toString()).build(),
+                List.of(latest.getId()));
     }
 
     static StepResponse transactionSearchResult(StepRequest request, Observation latest) {

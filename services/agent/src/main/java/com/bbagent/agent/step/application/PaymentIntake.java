@@ -37,16 +37,17 @@ final class PaymentIntake {
     private static final Pattern SHORT = Pattern.compile(
             "(?iuU)^((?:ООО|ИП|ЗАО|ОАО|ЧУП|УП)\\h+[^,;\\r\\n]{1,112}),\\h*(" + CURRENCIES + ")"
                     + "(?:\\h+(" + MONEY + "))?(?:\\h+(?:оплатить|jgkfnbnm))?[.!?]*$");
-    private static final String INTENT = "(?:перевести|переведи|оплатить|оплати|заплатить|заплати|отправить|отправь|перечислить|перечисли)";
+    private static final String INTENT = "(?:соверши(?:ть)?\\h+перевод|перевести|переведи|оплатить|оплати|заплатить|заплати|отправить|отправь|перечислить|перечисли)";
     private static final String REQUEST_PREFIX = "(?:(?:привет|смотри)[,!]\\h*)*"
             + "(?:пожалуйста[, ]+)?(?:(?:нужно|надо|хочу|прошу|можешь)\\h+)?";
-    private static final String COMPANY_FORM = "(?:ООО|ОО|ИП|ЗАО|ОАО|ЧУП|УП)";
-    private static final String RUBLES = "руб(?:ль|ля|лей|ли|лём|лем)?";
+    private static final String COMPANY_FORM = "(?:ООО|OOO|ОО|ИП|ЗАО|ОАО|ЧУП|УП)";
+    private static final String RUBLES = "р[ук]б(?:ль|ля|лей|ли|лём|лем)?";
     private static final String SPOKEN_CURRENCY = "(?:(?:" + CURRENCIES + ")(?:\\h+" + RUBLES + ")?"
-            + "|(?:белорусск\\p{L}*|российск\\p{L}*)\\h+" + RUBLES + "|" + RUBLES + ")";
+            + "|(?:белорусск\\p{L}*|российск\\p{L}*)\\h+" + RUBLES
+            + "|" + RUBLES + "(?:\\h+бел(?:орусск\\p{L}*)?\\h+" + RUBLES + ")?)";
     private static final Pattern AMOUNT_FIRST = Pattern.compile(
-            "(?iuU)^" + REQUEST_PREFIX + INTENT + "\\h+(" + MONEY + ")(?:\\h*(" + SPOKEN_CURRENCY + "))?"
-                    + "(?:[, ]+?(?:для\\h+|в\\h+адрес\\h+|компании\\h+)?(" + COMPANY_FORM
+            "(?iuU)^" + REQUEST_PREFIX + INTENT + "(?:\\h+в\\h+размере)?\\h+(" + MONEY + ")(?:\\h*(" + SPOKEN_CURRENCY + "))?"
+                    + "(?:[, ]+?(?:для\\h+|в\\h+адрес\\h+|компании\\h+|на\\h+|по\\h+)?(" + COMPANY_FORM
                     + "\\h+[^,;\\r\\n]{1,106}?))?(?:\\h+(за\\h+[^;\\r\\n]{1,207}?))?[.!?]*$");
     private static final Pattern RECIPIENT_ONLY = Pattern.compile("(?iuU)^" + COMPANY_FORM + "\\h+[^,;\\r\\n]{1,110}$");
     private static final Pattern AMOUNT_AND_CURRENCY = Pattern.compile(
@@ -55,9 +56,9 @@ final class PaymentIntake {
             "(?iuU)^" + REQUEST_PREFIX + INTENT + "(?:\\h+(?:мне\\h+)?(?:денег|деньги))?[.!?]*$");
     private static final Pattern NATURAL = Pattern.compile(
             "(?iuU)^(?:(?:привет|смотри)[,!]\\h*)*(?:(?:нужно|надо|хочу|прошу)\\h+)?"
-                    + INTENT + "\\h+(?:компании\\h+)?((?:ООО|ИП|ЗАО|ОАО|ЧУП|УП)\\h+.{1,110}?)"
+                    + INTENT + "\\h+(?:(?:компании|для|по|на|в\\h+адрес)\\h+)?((?:ООО|OOO|ИП|ЗАО|ОАО|ЧУП|УП)\\h+.{1,110}?)"
                     + "\\h+(?:на\\h+)?(" + MONEY + ")\\h+(" + CURRENCIES
-                    + "|белорусских\\h+руб\\p{L}*|российских\\h+руб\\p{L}*|руб\\p{L}*)"
+                    + "|белорусских\\h+" + RUBLES + "|российских\\h+" + RUBLES + "|" + SPOKEN_CURRENCY + ")"
                     + "(?:\\h+(за\\h+.{1,207}?))?(?:\\h+и\\h+запросить\\h+.{1,60})?[.!?]*$");
     private static final Pattern SPOKEN_TRANSFER = Pattern.compile(
             "(?iuU)^(?:(?:привет|смотри)[,!]\\h*)*(?:нужно|надо|хочу|прошу)\\h+" + INTENT + "\\b");
@@ -219,7 +220,16 @@ final class PaymentIntake {
     }
 
     private static String normalizeRecipient(String recipient) {
-        return recipient == null ? null : recipient.strip().replaceFirst("(?iu)^ОО\\h+", "ООО ");
+        if (recipient == null) {
+            return null;
+        }
+        String normalized = recipient.strip()
+                .replaceFirst("(?iu)^OOO\\h+", "ООО ")
+                .replaceFirst("(?iu)^ОО\\h+", "ООО ");
+        return normalized
+                .replaceFirst("(?iu)\\h+(?:(?:со|с)\\h+)?(?:основн|щсновн|расч[её]тн|банковск)\\p{L}*.*$", "")
+                .replaceFirst("(?iu)\\h+[cс]\\h+jcyjdy[a-z]*.*$", "")
+                .strip();
     }
 
     private static boolean unconditional(String input) {
@@ -231,14 +241,17 @@ final class PaymentIntake {
             return null;
         }
         String upper = value.toUpperCase(Locale.ROOT);
+        if (upper.contains("БЕЛ")) {
+            return "BYN";
+        }
+        if (upper.contains("РОСС")) {
+            return "RUB";
+        }
         String prefix = upper.split("\\h+", 2)[0];
         if (CURRENCY.matcher(prefix).matches()) {
             return prefix;
         }
-        if (prefix.startsWith("БЕЛОРУССК")) {
-            return "BYN";
-        }
-        return prefix.startsWith("РОССИЙСК") ? "RUB" : "";
+        return "";
     }
 
     private static boolean validCurrency(String currency) {
